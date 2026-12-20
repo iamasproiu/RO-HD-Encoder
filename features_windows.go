@@ -201,6 +201,7 @@ func startQueue() {
 	allowMissing = true
 	halt = false
 	next = 0
+	runMark = len(history)
 	advance()
 }
 

@@ -18,9 +18,12 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
-## În lucru (după 0.16.0)
+## 0.17.0
 
 - Numele implicit al fișierului pune punct în loc de spații: „The.Dark.Knight.2008.mp4”.
+- Seriale: aplicația recunoaște S01E05, s1e5 sau 1x05 în numele fișierului. Numele de ieșire devine „Breaking.Bad.S01E05.mp4” (sau „Breaking Bad - S01E05.mp4” pentru Plex). Titlul și descrierea episodului vin de pe TMDB (în română, altfel în engleză), iar subtitrarea de pe OpenSubtitles se caută pe episod.
+- Istoric: după fiecare rundă de export se deschide raportul, cu mărimea înainte și după, economia în procente, durata, sincronizarea și corecturile. Clic pe un rând deschide folderul filmului.
+- Verificarea subtitrării în română: ș și ț cu sedilă și literele stricate de codificare (ã, º, þ) se corectează automat; replicile rămase în engleză sunt semnalate cu numărul lor.
 
 ## 0.16.0
 

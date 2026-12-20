@@ -36,6 +36,9 @@ func switchPage(p int) {
 func state() screen {
 	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0), SizeCap: opts.SizeCap, OutDir: opts.OutDir, Tidy: opts.Tidy, Dialog: opts.Dialog, SubHigh: opts.SubHigh, SubYellow: opts.SubYellow, SubBox: opts.SubBox, ToSDR: opts.HDRToSDR, Surround: !opts.NoSurround, Res720: opts.Res720, SoftSub: opts.SoftSub, AutoSync: !opts.NoAutoSync, AutoSubs: !opts.NoAutoSubs, WatchDir: opts.WatchDir, NameStyle: max(0, indexOf(nameStyles, opts.NameStyle)), Paused: paused, OSKeySaved: savedOSKey != "", OSBuiltin: builtinOSKey != ""}
 	s.NameExample = filename(Job{Path: "Interstellar.2014.mkv", Name: "Interstellar", Year: "2014", NameStyle: opts.NameStyle})
+	if page == 7 {
+		historyView(&s)
+	}
 	if selected >= 0 {
 		j := queue[selected]
 		s.First = selected / perPage * perPage
@@ -45,7 +48,7 @@ func state() screen {
 		s.Output = filename(j.Job)
 		s.Track = subtitleLabel(j.Job)
 		s.Embedded = strings.HasPrefix(j.Sub, "#")
-		s.SelectedName = j.Name
+		s.SelectedName = displayName(j.Job)
 		s.SelectedInfo = j.Info
 		s.Video = strings.ReplaceAll(j.Info, " · ", "  ·  ")
 		s.Runtime = runtimeLabel(j.Duration)
@@ -83,12 +86,12 @@ func state() screen {
 		} else if s.Info == "" && j.Year == "" {
 			s.Info = "An necunoscut. Îl poți adăuga în Detalii."
 		}
-		if s.Info == "" && j.Sub != "" && !j.Synced {
-			s.Info = cachedSync(j.Job)
+		if s.Info == "" && j.Sub != "" {
+			s.Info = cachedCheck(j.Job)
 		}
 
 		if j.done {
-			s.Info = "Salvat în RO HD   ·   Durată: " + j.elapsed
+			s.Info = strings.Join(nonEmpty("Salvat în "+filepath.Base(filepath.Dir(outputPath(preview)))+"   ·   Durată: "+j.elapsed, j.note), "   ·   ")
 		}
 	}
 	for i, j := range queue {
@@ -111,10 +114,7 @@ func state() screen {
 			why = "În curs"
 		}
 		subtitle := subtitleLabel(j.Job)
-		name := j.Name
-		if j.Year != "" {
-			name += "  (" + j.Year + ")"
-		}
+		name := displayName(j.Job)
 		s.Rows = append(s.Rows, row{i, name, j.Info, subtitle, why, i == selected, ready, j.done, runtimeLabel(j.Duration)})
 	}
 	return s
@@ -135,17 +135,23 @@ func offsetLabel(v float64) string {
 
 var syncCache = map[string]string{}
 
-// cachedSync checks an external subtitle against the film length once per
-// file, encoding and offset.
-func cachedSync(j Job) string {
+// cachedCheck: the Romanian check and, unless the sync was decided, the
+// length check, once per file, encoding and offset.
+func cachedCheck(j Job) string {
 	if strings.HasPrefix(j.Sub, "#") {
 		return ""
 	}
-	k := fmt.Sprint(j.Sub, j.Encoding, j.Offset, j.Duration)
+	k := fmt.Sprint(j.Sub, j.Encoding, j.Offset, j.Duration, j.Synced)
 	if v, ok := syncCache[k]; ok {
 		return v
 	}
-	v := syncWarning(subtitleText(j), j.Duration, j.Offset)
+	text := subtitleText(j)
+	_, report := roCheck(text)
+	sync := ""
+	if !j.Synced {
+		sync = syncWarning(text, j.Duration, j.Offset)
+	}
+	v := strings.Join(nonEmpty(sync, report.String()), "  ·  ")
 	syncCache[k] = v
 	return v
 }
@@ -212,7 +218,11 @@ func canvas(h H) {
 		call(g, "SetTextColor", mem, rgb(H(q.Color)))
 		r := rect{int32(px(q.X)), int32(px(q.Y)), int32(px(q.X + q.W)), int32(px(q.Y + q.H))}
 		v := syscall.StringToUTF16(strings.ReplaceAll(q.Text, "\x00", ""))
-		w("DrawTextW", mem, ptr(&v[0]), H(len(v)-1), ptr(&r), 0x8824|H(q.Align))
+		flags := 0x8824 | H(q.Align) // one line, centred vertically, "…" at the end
+		if q.Align&4 != 0 {
+			flags = 0xa810 | H(q.Align&3) // wrapped (Align 4), "…" on the last line
+		}
+		w("DrawTextW", mem, ptr(&v[0]), H(len(v)-1), ptr(&r), flags)
 		runtime.KeepAlive(v)
 	}
 	call(g, "GdiFlush")
@@ -261,6 +271,14 @@ func click(id int) {
 	defer redraw()
 	focus = 0
 	switch {
+	case id >= 200 && page == 7:
+		if k := len(history) - 1 - (id - 200); k >= 0 && k < len(history) {
+			revealFile(history[k].Dest)
+		}
+	case id == 36:
+		switchPage(7)
+	case id == 37:
+		clearHistory()
 	case id >= 100:
 		if id-100 < len(queue) {
 			show(id - 100)

@@ -54,6 +54,7 @@ type Job struct {
 	Synced               bool              // sync already decided (automatically or by hand)
 	Stretch              float64           // subtitle speed factor (0 = 1, e.g. 25/23.976)
 	DV                   int               // Dolby Vision profile of the source (0 = none)
+	Season, Episode      int               // TV episode (Episode 0 = film)
 	Atmos                bool              // the chosen audio track carries Dolby Atmos
 	NameStyle            string            // output name: "" Titlu.2014, "plex" Titlu (2014), "dash" titlu-2014, "under" titlu_2014
 }
@@ -66,6 +67,10 @@ var lock sync.Mutex
 var progress string
 var stop context.CancelFunc
 var active *os.Process // the running FFmpeg, for pause and resume
+var notes = map[string]string{}
+
+// note keeps what the export decided (sync, subtitle repairs) for the report.
+func note(k, v string) { lock.Lock(); notes[k] = v; lock.Unlock() }
 
 func status(s string) { lock.Lock(); progress = s; lock.Unlock() }
 func check(e error) {
@@ -96,6 +101,7 @@ func scan(path string) (j Job) {
 	j.Tracks = map[string]string{}
 	stem := strings.TrimSuffix(path, filepath.Ext(path))
 	j.Name, j.Year = sourceTitle(path)
+	j.Season, j.Episode = episodeNumber(path)
 	b, e := command(probe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
 	if e != nil {
 		j.Block = "Fișier imposibil de analizat"
@@ -283,6 +289,9 @@ var quality = regexp.MustCompile(`(?i)[. _-]+(480p|720p|1080p|2160p|WEB[ .-]?DL|
 func sourceTitle(path string) (string, string) {
 	base := filepath.Base(path)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if loc := episodeRE.FindStringIndex(stem); loc != nil && loc[0] > 0 {
+		stem = stem[:loc[0]] // "Breaking.Bad.S01E05.720p" → the show's name
+	}
 	name := stem
 	year := ""
 	if m := yearRE.FindAllStringSubmatchIndex(name, -1); len(m) > 0 {
@@ -328,6 +337,13 @@ func filename(j Job) string {
 	year := ""
 	if validYear.MatchString(j.Year) {
 		year = j.Year
+	}
+	if j.Episode > 0 {
+		tag := fmt.Sprintf("S%02dE%02d", j.Season, j.Episode)
+		if j.NameStyle == "plex" {
+			return styledName(n, year, "plex") + " - " + tag + ".mp4"
+		}
+		return styledName(n+" "+tag, "", j.NameStyle) + ".mp4"
 	}
 	return styledName(n, year, j.NameStyle) + ".mp4"
 }
@@ -430,9 +446,11 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 				}
 				recover() // no usable sound: export with the subtitle as it is
 			}()
-			if r := syncSubtitle(ctx, j, s); r.OK {
+			r := syncSubtitle(ctx, j, s)
+			if r.OK {
 				j.Offset, j.Stretch = r.Offset, r.Stretch
 			}
+			note("sync", r.Msg)
 		}()
 	}
 	s = retimeSRT(s, j.Stretch, j.Offset)
@@ -507,6 +525,10 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	return dest
 }
 func metadata(j Job, key string) Job {
+	if j.Episode > 0 {
+		assert(key != "", "Pentru seriale e nevoie de TMDB")
+		return episodeMetadata(j, key)
+	}
 	if key == "" {
 		return wiki(j)
 	}
@@ -609,7 +631,16 @@ func api(q Request) any {
 		if q.Action == "benchmark" {
 			return compareSamples(ctx, q.J, []string{"balanced", "fast", "turbo"})
 		}
-		return process(ctx, q.J, q.Action == "preview")
+		lock.Lock()
+		notes = map[string]string{}
+		lock.Unlock()
+		out := process(ctx, q.J, q.Action == "preview")
+		if q.Action == "encode" {
+			lock.Lock()
+			defer lock.Unlock()
+			return out + "\n" + strings.Join(nonEmpty(notes["sync"], notes["check"]), "  ·  ")
+		}
+		return out
 	}
 	panic("Cerere invalidă")
 }
@@ -663,7 +694,8 @@ func readSRT(ctx context.Context, dir string, j Job) string {
 	run(ctx, dir, append(args, "-y", "-c:s", "srt", "raw.srt")...)
 	b, e := os.ReadFile(filepath.Join(dir, "raw.srt"))
 	check(e)
-	s := strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț").Replace(string(b))
+	s, report := roCheck(string(b))
+	note("check", report.String())
 	return regexp.MustCompile(`<[^>]+>|\{[^}]*\}`).ReplaceAllString(s, "")
 }
 
@@ -704,4 +736,13 @@ func rescan(old Job) Job {
 	j.Name, j.Year, j.Title, j.Desc, j.Genre, j.Poster = first(old.Name, j.Name), first(old.Year, j.Year), old.Title, old.Desc, old.Genre, old.Poster
 	j.Encoding, j.Offset, j.Stretch, j.Synced = old.Encoding, old.Offset, old.Stretch, old.Synced
 	return j
+}
+
+func nonEmpty(v ...string) (out []string) {
+	for _, s := range v {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return
 }

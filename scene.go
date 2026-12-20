@@ -88,6 +88,11 @@ type row struct {
 	Selected, Ready, Done    bool
 	Runtime                  string
 }
+type histRow struct {
+	Name, Line, Sizes, Saved string
+	Badges                   []string
+	Fresh, Good              bool
+}
 type screen struct {
 	Clock                                                 clockView
 	Wiki, KeySaved, HasSeed, Builtin                      bool
@@ -106,6 +111,8 @@ type screen struct {
 	NameStyle                                             int
 	WatchDir, NameExample                                 string
 	SrcBadges, OutBadges                                  []string
+	History                                               []histRow
+	HistSummary                                           string
 	SizeCap                                               int
 	OutDir, Estimate, Audio                               string
 	Rows                                                  []row
@@ -244,22 +251,22 @@ func layout(s screen) []tile {
 			box(12, y+12, 3, 16, 2, gold)
 		}
 	}
-	settings := s.Page == 1 || s.Page >= 3
+	settings := s.Page == 1 || s.Page >= 3 && s.Page <= 6
 	for i, n := range []struct {
 		id     int
 		v, g   string
 		active bool
-	}{{46, "Filme", icFilm, !settings}, {40, "Video", icVideo, s.Page == 1}, {80, "Subtitrare", icCaption, s.Page == 3}, {33, "Sunet", icSound, s.Page == 5}, {34, "Automat", icAuto, s.Page == 6}, {81, "General", icSettings, s.Page == 4}} {
+	}{{46, "Filme", icFilm, s.Page == 0 || s.Page == 2}, {36, "Istoric", icClock, s.Page == 7}, {40, "Video", icVideo, s.Page == 1}, {80, "Subtitrare", icCaption, s.Page == 3}, {33, "Sunet", icSound, s.Page == 5}, {34, "Automat", icAuto, s.Page == 6}, {81, "General", icSettings, s.Page == 4}} {
 		id := n.id
 		if s.Busy {
 			id = 0
 		}
-		if i == 1 {
-			text(24, 140, 180, 20, 12, faint, 0, "SETĂRI")
-		}
 		y := 88 + i*44
-		if i > 0 {
+		if i >= 2 {
 			y += 28
+		}
+		if i == 2 {
+			text(24, y-24, 180, 20, 12, faint, 0, "SETĂRI")
 		}
 		nav(id, y, n.v, n.g, n.active)
 	}
@@ -407,6 +414,46 @@ func layout(s screen) []tile {
 			box(x0+k.x, k.y, k.w, k.h, 4, stroke)
 			box(x0+k.x+1, k.y+1, k.w-2, k.h-2, 3, field)
 			box(x0+k.x+1, k.y+k.h-1, k.w-2, 1, 0, subtle)
+		}
+	case 7:
+		bold(x0, 28, 500, 40, 28, white, 0, "Istoric")
+		text(x0, 66, 600, 20, 13, subtle, 0, "Raportul exporturilor: mărime înainte și după, durată, sincronizare și corecturi")
+		if len(s.History) > 0 {
+			button(37, x0+cw-196, 30, 196, 36, "Golește istoricul", icDelete, 2)
+		}
+		if s.HistSummary != "" {
+			box(x0, 100, cw, 44, 8, goldTint)
+			icon(x0+14, 100, 24, 44, 18, gold, icCheck)
+			bold(x0+46, 100, cw-60, 44, 14, gold, 0, s.HistSummary)
+		}
+		if len(s.History) == 0 {
+			card(x0, 160, cw, 200, surface)
+			icon(x0, 190, cw, 48, 32, faint, icClock)
+			text(x0, 246, cw, 24, 14, subtle, 1, "Aici apare raportul după fiecare export.")
+		}
+		for i, r := range s.History {
+			y := 160 + i*72
+			c := surface
+			if s.Hover == 200+i {
+				c = raised
+			}
+			card(x0, y, cw, 64, c)
+			a[len(a)-1].ID = 200 + i
+			bold(x0+20, y+10, cw-380, 22, 14, white, 0, r.Name)
+			text(x0+20, y+34, cw-380, 20, 12, subtle, 0, r.Line)
+			if r.Fresh {
+				box(x0, y+18, 3, 28, 2, gold)
+			}
+			text(x0+cw-352, y+10, 250, 22, 13, white, 2, r.Sizes)
+			if r.Saved != "" {
+				ink, fill := green, greenBg
+				if !r.Good {
+					ink, fill = amber, amberBg
+				}
+				box(x0+cw-92, y+10, 72, 22, 11, fill)
+				bold(x0+cw-92, y+10, 72, 22, 12, ink, 1, r.Saved)
+			}
+			badgeRow(&a, x0+cw-352+250-badgeWidth(r.Badges), y+36, r.Badges, box, text, bold)
 		}
 	case 2:
 		button(42, x0, 28, 40, 36, "", icBack, 2)
@@ -596,7 +643,7 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 				note = "Subtitrarea va fi o pistă separată, fără reencodare."
 			}
 		}
-		text(dx+20, 456, 316, 40, 12, subtle, 0, note)
+		text(dx+20, 454, 316, 52, 12, subtle, 4, note) // wraps
 		pre := 0
 		if s.HasSub {
 			pre = 6
@@ -729,4 +776,12 @@ func badgeRow(a *[]tile, x, y int, list []string, box boxFn, text, bold textFn) 
 		bold(x, y, w, 20, 11, ink, 1, v)
 		x += w + 6
 	}
+}
+
+func badgeWidth(list []string) int {
+	w := 0
+	for _, v := range list {
+		w += len([]rune(v))*7 + 14 + 6
+	}
+	return max(0, w-6)
 }

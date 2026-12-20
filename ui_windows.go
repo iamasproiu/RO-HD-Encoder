@@ -307,7 +307,7 @@ func importFiles(paths []string) {
 				continue
 			}
 			j := &item{Job: scan(p)}
-			if autoWiki && j.Year != "" && j.Block == "" {
+			if autoWiki && (j.Year != "" || j.Episode > 0) && j.Block == "" {
 				meta(j, key)
 			}
 			defer func(j *item, p string) {
@@ -444,7 +444,9 @@ func execute(j *item, preview bool) {
 					runDone++
 					j.done = true
 					j.elapsed = hhmmss(int(time.Since(startTime).Seconds()))
-					j.note = result
+					dest, extra, _ := strings.Cut(result, "\n")
+					j.note = extra
+					record(j, dest, int(time.Since(startTime).Seconds()), extra)
 				}
 				show(selected)
 				refresh()
@@ -487,6 +489,9 @@ func advance() {
 		}
 		notify("Export finalizat", text)
 		taskbarProgress(-1)
+		if runDone > 0 {
+			switchPage(7) // the report of this run
+		}
 		ok := runDone > 0
 		runDone, runFailed = 0, 0
 		if shutdownAfter && ok {
@@ -592,6 +597,7 @@ func action(id, code int) {
 			if reason(j) == "" {
 				halt = false
 				next = 0
+				runMark = len(history)
 				advance()
 				return
 			}
@@ -850,6 +856,7 @@ func main() {
 	loadKey()
 	loadOSKey()
 	loadPreferences()
+	loadHistory()
 	ff, probe = tool("ffmpeg"), tool("ffprobe")
 	loadQueue()
 	if len(queue) > 0 {

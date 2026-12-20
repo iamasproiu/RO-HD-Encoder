@@ -128,8 +128,10 @@ func findSubtitle(j Job, key string) osFile {
 	}
 	if len(hits) == 0 {
 		q := "languages=ro&query=" + url.QueryEscape(strings.ToLower(j.Name))
-		if validYear.MatchString(j.Year) {
-			q += "&year=" + j.Year
+		if j.Episode > 0 {
+			q = fmt.Sprintf("episode_number=%d&%s&season_number=%d&type=episode", j.Episode, q, j.Season)
+		} else if validYear.MatchString(j.Year) {
+			q += "&type=movie&year=" + j.Year
 		}
 		var r result
 		osRequest("GET", "/subtitles?"+q, key, nil, &r)
