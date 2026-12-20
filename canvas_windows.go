@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -22,9 +23,9 @@ func switchPage(p int) {
 	page = p
 	focus = 0
 	hover = 0
-	for _, id := range []int{10, 11, 12, 13, 14, 15, 16, 20} {
+	for _, id := range []int{10, 11, 12, 13, 14, 15, 16, 20, 21} {
 		show := 0
-		if (p == 1 && id == 20) || (p == 2 && id != 20) {
+		if (p == 4 && id == 20) || (p == 2 && id != 20) {
 			show = 5
 		}
 		w("ShowWindow", ui[id], H(show))
@@ -33,7 +34,7 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0)}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0), SizeCap: opts.SizeCap, OutDir: opts.OutDir, Tidy: opts.Tidy, Dialog: opts.Dialog, SubHigh: opts.SubHigh, SubYellow: opts.SubYellow, SubBox: opts.SubBox}
 	if selected >= 0 {
 		j := queue[selected]
 		s.First = selected / perPage * perPage
@@ -52,6 +53,23 @@ func state() screen {
 		}
 		s.Done = j.done
 		s.Offset = offsetLabel(j.Offset)
+		preview := j.Job
+		applyOptions(&preview)
+		s.Output = filename(j.Job)
+		if preview.OutDir != "" {
+			s.Output = outputPath(preview)
+		}
+		if mb := estimateMB(preview); mb > 0 {
+			s.Estimate = "cel mult " + sizeLabel(mb)
+			if preview.SizeCap > 0 {
+				s.Estimate = "aproximativ " + sizeLabel(mb)
+			}
+			if st, e := os.Stat(j.Path); e == nil {
+				s.Estimate += "  ·  original " + sizeLabel(int(st.Size()/1000000))
+			}
+		} else {
+			s.Estimate = "Necunoscută"
+		}
 		s.Block = j.Block
 		if j.Block != "" {
 			s.Info = j.Block
@@ -254,10 +272,36 @@ func click(id int) {
 	case id == 46 && page == 0:
 		return
 	case id == 42 || id == 46:
-		if page == 1 && (!applyKey() || !savePreferences()) {
+		if isSettings(page) && (!applyKey() || !savePreferences()) {
 			return
 		}
 		switchPage(0)
+	case id == 80:
+		switchPage(3)
+	case id == 81:
+		switchPage(4)
+	case id >= 72 && id <= 75:
+		opts.SizeCap = id - 72
+	case id == 76:
+		if dir := chooseFolder(); dir != "" {
+			opts.OutDir = dir
+		}
+	case id == 77:
+		opts.OutDir = ""
+	case id == 78:
+		opts.Tidy = !opts.Tidy
+	case id == 79:
+		opts.Dialog = !opts.Dialog
+	case id >= 82 && id <= 87:
+		v := (id-82)%2 == 1
+		switch (id - 82) / 2 {
+		case 0:
+			opts.SubHigh = v
+		case 1:
+			opts.SubYellow = v
+		default:
+			opts.SubBox = v
+		}
 	case id == 44 || id == 45:
 		if len(queue) > 0 {
 			d := -perPage
@@ -296,7 +340,7 @@ func click(id int) {
 		refresh()
 	case id == 67 && selected >= 0:
 		j := queue[selected]
-		revealFile(filepath.Join(filepath.Dir(j.Path), "RO HD", filename(j.Job)))
+		revealFile(outputPath(j.Job))
 	case (id == 62 || id == 63 || id == 64) && selected >= 0:
 		j := queue[selected]
 		switch id {
@@ -333,11 +377,13 @@ func initUI() {
 		edit(f.id, x0+f.x+8, f.y+4, f.w-16, f.h-8, style)
 	}
 	cw := winW - navW - 64
-	combo(15, x0+16, 450, cw-320)
-	combo(16, x0+cw-280, 450, 264, "Automat", "UTF-8", "Windows-1250")
+	combo(15, x0+16, 450, 368)
+	combo(21, x0+400, 450, 200)
+	combo(16, x0+cw-216, 450, 200, "Automat", "UTF-8", "Windows-1250")
 	combo(17, 0, 0, 1, "P3", "P1", "CPU", "Turbo")
 	msg(ui[17], 0x14e, 3, 0)
 	combo(18, 0, 0, 1, "M", "S", "L")
+	w("ShowWindow", ui[21], 0)
 	ctrl(31, "STATIC", "", 0, 0, 0, 1, 1)
 	ctrl(32, "STATIC", "", 0, 0, 0, 1, 1)
 	for _, h := range ui {
@@ -375,12 +421,12 @@ func keyboard(key H) bool {
 			return true
 		}
 	}
-	if key == 13 && page == 1 {
+	if key == 13 && isSettings(page) {
 		click(42)
 		return true
 	}
 	if key == 27 {
-		if page == 1 {
+		if isSettings(page) {
 			put(ui[20], savedKey)
 		}
 		click(42)
@@ -467,7 +513,7 @@ func subtitleMenu() {
 		}
 		entry(idx+1, label, flags)
 	}
-	pt := [2]int32{winW - 368, 404}
+	pt := [2]int32{winW - 368, 446}
 	if page == 2 {
 		pt = [2]int32{navW + 48, 518}
 	}

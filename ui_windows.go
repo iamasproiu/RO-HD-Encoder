@@ -158,6 +158,17 @@ func save() {
 		j.Sub = tracks[k]
 	}
 	j.Encoding = []string{"", "utf8", "1250"}[max(0, choice(16))]
+	if k := choice(21); k >= 0 && k < len(audioKeys) {
+		j.Audio = audioKeys[k]
+		j.AudioChannels, j.AudioKbps = 0, j.AudioRates[j.Audio]
+		label := j.AudioTracks[fmt.Sprintf("#%d", j.Audio)]
+		j.CopyAudio = strings.Contains(label, " aac ") && strings.HasSuffix(label, "stereo")
+		for ch, name := range map[int]string{1: "mono", 2: "stereo", 6: "5.1", 8: "7.1"} {
+			if strings.HasSuffix(label, name) {
+				j.AudioChannels = ch
+			}
+		}
+	}
 }
 func reason(j *item) string {
 	switch {
@@ -211,6 +222,26 @@ func show(i int) {
 	}
 	msg(h, 0x14e, H(idx), 0)
 	msg(ui[16], 0x14e, H(map[string]int{"utf8": 1, "1250": 2}[j.Encoding]), 0)
+	// Audio tracks, in stream order.
+	msg(ui[21], 0x14b, 0, 0)
+	audioKeys = audioKeys[:0]
+	for k := range j.AudioTracks {
+		var n int
+		fmt.Sscanf(k, "#%d", &n)
+		audioKeys = append(audioKeys, n)
+	}
+	sort.Ints(audioKeys)
+	pick := 0
+	for i, n := range audioKeys {
+		add(ui[21], 0x143, j.AudioTracks[fmt.Sprintf("#%d", n)])
+		if n == j.Audio {
+			pick = i
+		}
+	}
+	if len(audioKeys) == 0 {
+		add(ui[21], 0x143, "Fără sunet")
+	}
+	msg(ui[21], 0x14e, H(pick), 0)
 	put(ui[32], j.Info+"   "+j.note)
 }
 func refresh() { saveQueue(); redraw() }
@@ -224,7 +255,7 @@ func meta(j *item, key string) {
 	j.note = ""
 }
 func importFiles(paths []string) {
-	if page == 1 {
+	if isSettings(page) {
 		return
 	}
 	if len(paths) == 0 {
@@ -362,9 +393,7 @@ func execute(j *item, preview bool) {
 	previewing = preview
 	counter = clockAt(startTime, startTime, j.Duration, "")
 	status("Pregătire…")
-	j.Preset = []string{"balanced", "fast", "cpu", "turbo"}[choice(17)]
-	j.Size = []string{"M", "S", "L"}[choice(18)]
-	j.Codec = []string{"h264", "hevc"}[codec]
+	applyOptions(&j.Job)
 	if preview {
 		previewItem = j
 	}

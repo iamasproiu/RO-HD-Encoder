@@ -18,6 +18,17 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## 0.13.0
+
+- Fișierul exportat nu mai iese mai mare decât originalul: bitrate-ul video e plafonat la cel al sursei. Cauza era modul de calitate constantă fără plafon, care umfla filmele WEB-DL deja eficiente.
+- Mărime țintă în Export video: cel mult cât originalul, 4 GB (stick USB FAT32), 2 GB sau 1 GB. Mărimea estimată apare la fiecare film.
+- Folder de export la alegere sau „RO HD” lângă film.
+- Corectare automată a subtitrării: replici în ordine, fără suprapuneri, cu timp suficient de citire.
+- Dialog clar: la filmele 5.1 vocile sunt aduse în față și volumul e egalizat.
+- Alegerea pistei audio în Detalii (se alege automat pista implicită, fără comentariu).
+- Stil subtitrare: jos sau mai sus, alb sau galben, contur sau fundal semitransparent.
+- Capitolele filmului se păstrează în MP4.
+
 ## 0.12.0
 
 - Progresul exportului apare pe butonul din taskbar. La final primești o notificare Windows. Opțional, calculatorul se oprește singur după coadă (comutatorul din bara de jos; poți anula în 90 de secunde).

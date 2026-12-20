@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -120,4 +121,47 @@ func fetchPoster(link, path string) string {
 		return ""
 	}
 	return path
+}
+
+// tidySRT makes a subtitle comfortable to read: cues in time order, no
+// overlaps, each cue on screen at least ~1 s and long enough for its text
+// (about 17 characters a second, as streaming services ask), at most 7 s
+// when lengthened, never running into the next cue.
+func tidySRT(s string) string {
+	type cue struct {
+		start, end float64
+		text       string
+	}
+	var cues []cue
+	for _, b := range regexp.MustCompile(`\n[ \t]*\n+`).Split(strings.ReplaceAll(s, "\r", ""), -1) {
+		m := srtCue.FindStringSubmatchIndex(b)
+		if m == nil {
+			continue
+		}
+		t := strings.TrimSpace(b[m[1]:])
+		if t == "" {
+			continue
+		}
+		cues = append(cues, cue{srtSeconds(b[m[2]:m[3]]), srtSeconds(b[m[4]:m[5]]), t})
+	}
+	sort.SliceStable(cues, func(a, b int) bool { return cues[a].start < cues[b].start })
+	var out strings.Builder
+	for i, c := range cues {
+		next := 1e9
+		if i+1 < len(cues) {
+			next = cues[i+1].start
+		}
+		need := max(1.0, float64(len([]rune(c.text)))/17)
+		if c.end-c.start < need {
+			c.end = max(c.end, min(c.start+min(need, 7), next-0.08))
+		}
+		if c.end > next-0.04 && next > c.start+0.3 {
+			c.end = next - 0.04
+		}
+		if c.end <= c.start {
+			continue
+		}
+		fmt.Fprintf(&out, "%d\n%s --> %s\n%s\n\n", i+1, srtStamp(c.start), srtStamp(c.end), c.text)
+	}
+	return out.String()
 }

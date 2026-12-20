@@ -271,7 +271,7 @@ func openPaths(paths []string) {
 	if len(clean) == 0 {
 		return
 	}
-	if busy || page == 1 {
+	if busy || isSettings(page) {
 		pendingFiles = append(pendingFiles, clean...)
 		return
 	}
@@ -281,7 +281,7 @@ func openPaths(paths []string) {
 	importFiles(clean)
 }
 func flushPending() {
-	if len(pendingFiles) > 0 && !busy && page != 1 {
+	if len(pendingFiles) > 0 && !busy && !isSettings(page) {
 		p := pendingFiles
 		pendingFiles = nil
 		openPaths(p)
@@ -415,4 +415,35 @@ func download(link, dest string) error {
 	}
 	os.Remove(dest)
 	return os.Rename(dest+".part", dest)
+}
+
+func isSettings(p int) bool { return p == 1 || p == 3 || p == 4 }
+
+var audioKeys []int
+
+// chooseFolder shows the Windows folder picker; "" when cancelled.
+func chooseFolder() string {
+	call(ole, "CoInitializeEx", 0, 2)
+	title := str("Alege folderul în care se salvează filmele encodate")
+	name := make([]uint16, 260)
+	info := struct {
+		Owner, Root H
+		Name, Title *uint16
+		Flags       uint32
+		Callback    H
+		Param       H
+		Image       int32
+	}{Owner: win, Name: &name[0], Title: title, Flags: 0x1 | 0x40} // BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE
+	list := call(sh, "SHBrowseForFolderW", ptr(&info))
+	runtime.KeepAlive(title)
+	runtime.KeepAlive(name)
+	if list == 0 {
+		return ""
+	}
+	defer call(ole, "CoTaskMemFree", list)
+	buf := make([]uint16, 32768)
+	if call(sh, "SHGetPathFromIDListEx", list, ptr(&buf[0]), H(len(buf)), 0) == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
 }

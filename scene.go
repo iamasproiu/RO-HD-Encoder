@@ -84,7 +84,9 @@ type screen struct {
 	Status, Info, Source, Font, Version                   string
 	Update, Offset                                        string
 	Codec, DoneCount                                      int
-	Shutdown                                              bool
+	Shutdown, SubHigh, SubYellow, SubBox, Tidy, Dialog    bool
+	SizeCap                                               int
+	OutDir, Estimate, Audio                               string
 	Rows                                                  []row
 	Percent                                               int
 }
@@ -215,12 +217,24 @@ func layout(s screen) []tile {
 			box(12, y+12, 3, 16, 2, gold)
 		}
 	}
-	if !s.Busy {
-		nav(46, 88, "Filme", icFilm, s.Page != 1)
-		nav(40, 132, "Setări", icSettings, s.Page == 1)
-	} else {
-		nav(0, 88, "Filme", icFilm, s.Page != 1)
-		nav(0, 132, "Setări", icSettings, s.Page == 1)
+	settings := s.Page == 1 || s.Page == 3 || s.Page == 4
+	for i, n := range []struct {
+		id     int
+		v, g   string
+		active bool
+	}{{46, "Filme", icFilm, !settings}, {40, "Export video", icVideo, s.Page == 1}, {80, "Subtitrare și sunet", icCaption, s.Page == 3}, {81, "General", icSettings, s.Page == 4}} {
+		id := n.id
+		if s.Busy {
+			id = 0
+		}
+		if i == 1 {
+			text(24, 140, 180, 20, 12, faint, 0, "SETĂRI")
+		}
+		y := 88 + i*44
+		if i > 0 {
+			y += 28
+		}
+		nav(id, y, n.v, n.g, n.active)
 	}
 	box(24, winH-112, navW-48, 1, 0, line)
 	if s.Update != "" {
@@ -232,49 +246,77 @@ func layout(s screen) []tile {
 	text(24, winH-34, navW-48, 18, 12, faint, 0, "Windows x64")
 
 	x0, cw := navW+32, winW-navW-64 // content column
+	segment := func(ids []int, labels []string, sel, x, y, w, h int) {
+		step := w / len(labels)
+		for i, v := range labels {
+			kind := 0
+			if sel == i {
+				kind = 3
+			}
+			button(ids[i], x+i*step, y, step-8, h, v, "", kind)
+		}
+	}
+	if settings {
+		bold(x0, 28, 500, 40, 28, white, 0, map[int]string{1: "Export video", 3: "Subtitrare și sunet", 4: "General"}[s.Page])
+		button(42, x0+cw-120, 30, 120, 36, "Gata", icCheck, 1)
+	}
 	switch s.Page {
 	case 0:
 		films(&a, s, x0, cw, box, text, bold, icon, label, card, button, chip)
 	case 1:
-		bold(x0, 28, 400, 40, 28, white, 0, "Setări")
-		button(42, x0+cw-120, 30, 120, 36, "Gata", icCheck, 1)
 		y := 92
-		label(x0, y, 400, "Encodare video")
+		label(x0, y, 400, "Encoder")
 		card(x0, y+26, cw, 140, surface)
-		for i, v := range []string{"Echilibrat", "Rapid", "Procesor", "Turbo"} {
-			kind := 0
-			if s.Preset == i {
-				kind = 3
-			}
-			button([]int{50, 51, 52, 61}[i], x0+16+i*((cw-32)/4), y+42, (cw-32)/4-8, 36, v, "", kind)
-		}
-		for i, v := range []string{"H.264 · compatibil cu orice", "H.265 · fișier cu ~40% mai mic"} {
-			kind := 0
-			if s.Codec == i {
-				kind = 3
-			}
-			button(70+i, x0+16+i*((cw-32)/2), y+88, (cw-32)/2-8, 34, v, "", kind)
-		}
+		segment([]int{50, 51, 52, 61}, []string{"Echilibrat", "Rapid", "Procesor", "Turbo"}, s.Preset, x0+16, y+42, cw-24, 36)
+		segment([]int{70, 71}, []string{"H.264 · compatibil cu orice", "H.265 · fișier cu ~40% mai mic"}, s.Codec, x0+16, y+88, cw-24, 34)
 		text(x0+16, y+130, cw-32, 22, 12, subtle, 0, []string{
 			"NVENC P3 · cea mai bună imagine pe placa video NVIDIA",
 			"NVENC P1 · mai rapid, aceeași calitate",
 			"Procesor · fără placă video NVIDIA (H.265 pe procesor e lent)",
 			"NVENC P1 low-latency · cel mai rapid, fără faststart"}[s.Preset])
 		y += 184
-		label(x0, y, 400, "Subtitrare")
+		label(x0, y, 400, "Mărimea fișierului")
 		card(x0, y+26, cw, 92, surface)
-		for i, v := range []string{"Medie", "Mică", "Mare"} {
-			kind := 0
-			if s.Size == i {
-				kind = 3
-			}
-			button(53+i, x0+16+i*130, y+42, 122, 36, v, "", kind)
+		segment([]int{72, 73, 74, 75}, []string{"Cel mult cât originalul", "4 GB · stick USB", "2 GB", "1 GB"}, s.SizeCap, x0+16, y+42, cw-24, 36)
+		text(x0+16, y+84, cw-32, 22, 12, subtle, 0, []string{
+			"Calitate constantă, dar bitrate-ul video nu depășește sursa: MP4-ul nu iese mai mare decât filmul original.",
+			"Încape pe stick-uri FAT32 (limita de 4 GB). Filmele lungi pierd puțin din calitate.",
+			"Bun pentru telefon și tabletă.",
+			"Fișier mic, pentru trimis; calitate mai slabă la filmele lungi."}[s.SizeCap])
+		y += 136
+		label(x0, y, 400, "Folder de export")
+		card(x0, y+26, cw, 64, surface)
+		icon(x0+16, y+26, 20, 64, 16, subtle, icFolder)
+		where := s.OutDir
+		if where == "" {
+			where = "Folderul „RO HD” de lângă fiecare film"
 		}
+		text(x0+44, y+26, cw-380, 64, 14, white, 0, where)
+		button(76, x0+cw-328, y+42, 160, 32, "Alege folder", icFolder, 0)
+		kind := 0
+		if s.OutDir == "" {
+			kind = 3
+		}
+		button(77, x0+cw-160, y+42, 144, 32, "Lângă film", "", kind)
+	case 3:
+		y := 92
+		label(x0, y, 400, "Subtitrare")
+		card(x0, y+26, cw, 140, surface)
+		segment([]int{53, 54, 55}, []string{"Medie", "Mică", "Mare"}, s.Size, x0+16, y+42, 390, 36)
 		icon(x0+420, y+42, 20, 36, 16, subtle, icFont)
 		text(x0+446, y+42, cw-462, 36, 13, white, 0, fontLabel(s.Font))
-		text(x0+16, y+84, cw-32, 22, 12, subtle, 0, "Netflix Sans instalat în Windows este folosit automat la fiecare film.")
-		y += 136
-		keyLabel := "Detalii film · TMDB și Wikipedia RO"
+		segment([]int{82, 83}, []string{"Jos", "Mai sus"}, b2i(s.SubHigh), x0+16, y+88, 260, 34)
+		segment([]int{84, 85}, []string{"Alb", "Galben"}, b2i(s.SubYellow), x0+284, y+88, 260, 34)
+		segment([]int{86, 87}, []string{"Contur", "Fundal"}, b2i(s.SubBox), x0+552, y+88, 264, 34)
+		text(x0+16, y+130, cw-32, 22, 12, subtle, 0, "Poziție  ·  culoare  ·  contur fin sau fundal semitransparent (bun pentru scene luminoase)")
+		y += 184
+		toggle(78, x0, y, cw, "Corectare automată a subtitrării", "Replici în ordine, fără suprapuneri, destul timp pe ecran ca să le poți citi", s.Tidy)
+		y += 76
+		toggle(79, x0, y, cw, "Dialog clar", "La filmele 5.1 vocile sunt aduse în față, exploziile mai încet, volum egal", s.Dialog)
+		y += 76
+		text(x0, y, cw, 22, 12, subtle, 0, "Piesa audio se alege la fiecare film în Detalii. Sunetul AAC stereo se copiază fără pierderi când nu e nevoie de Dialog clar.")
+	case 4:
+		y := 92
 		hint := "Opțional: cheia ta TMDB (v3 sau token v4)"
 		if s.Builtin {
 			hint = "TMDB este inclus în aplicație. Opțional, poți folosi cheia ta TMDB."
@@ -284,7 +326,7 @@ func layout(s screen) []tile {
 		if s.KeySaved {
 			hint = "Cheia ta TMDB este salvată, protejată de Windows"
 		}
-		label(x0, y, 400, keyLabel)
+		label(x0, y, 400, "Detalii film · TMDB și Wikipedia RO")
 		card(x0, y+26, cw, 70, surface)
 		text(x0+16, y+34, cw-32, 20, 12, subtle, 0, hint)
 		k := keyField()
@@ -295,8 +337,9 @@ func layout(s screen) []tile {
 			button(57, x0+cw-152, y+56, 136, 32, "Șterge cheia", "", 0)
 		}
 		y += 108
-		toggle(60, x0, y, cw/2-6, "Căutare automată", "Detalii RO când adaugi filme", s.Wiki)
-		toggle(56, x0+cw/2+6, y, cw/2-6, "Cere titlu și descriere RO", "Avertizează înainte de export", s.Require)
+		toggle(60, x0, y, cw, "Căutare automată", "Titlu, an, gen, descriere și poster când adaugi filme", s.Wiki)
+		y += 76
+		toggle(56, x0, y, cw, "Cere titlu și descriere RO", "Avertizează înainte de export dacă lipsesc", s.Require)
 	case 2:
 		button(42, x0, 28, 40, 36, "", icBack, 2)
 		bold(x0+52, 26, cw-260, 40, 24, white, 0, "Detalii film")
@@ -310,8 +353,9 @@ func layout(s screen) []tile {
 			box(x0+f.x+1, f.y+f.h-1, f.w-2, 1, 0, subtle)
 		}
 		card(x0, 416, cw, 110, surface)
-		label(x0+16, 428, 400, "Pistă de subtitrare")
-		label(x0+cw-280, 428, 260, "Codificarea textului")
+		label(x0+16, 428, 360, "Pistă de subtitrare")
+		label(x0+400, 428, 200, "Pistă audio")
+		label(x0+cw-216, 428, 200, "Codificarea textului")
 		button(4, x0+16, 486, 210, 32, "Adaugă subtitrare", icAdd, 0)
 		button(6, x0+234, 486, 176, 32, "Previzualizare", icView, 0)
 		text(x0+cw-412, 486, 140, 32, 13, subtle, 2, "Decalaj "+s.Offset)
@@ -342,7 +386,7 @@ func detailFields() []formField {
 // keyField is the TMDB key box on the settings page.
 func keyField() formField {
 	cw := winW - navW - 64
-	return formField{20, 16, 468, cw - 180, 32, ""}
+	return formField{20, 16, 148, cw - 180, 32, ""}
 }
 
 type boxFn func(x, y, w, h, r, c int)
@@ -435,14 +479,14 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 		card(dx, 102, 356, barY-126, surface)
 		bold(dx+20, 118, 316, 28, 18, white, 0, s.SelectedName)
 		text(dx+20, 146, 316, 20, 12, subtle, 0, s.Video)
-		facts := []struct{ glyph, k, v string }{{icClock, "Durată", s.Runtime}, {icVideo, "Fișier de ieșire", s.Output}}
+		facts := []struct{ glyph, k, v string }{{icClock, "Durată", s.Runtime}, {icVideo, "Fișier de ieșire", s.Output}, {icFolder, "Mărime estimată", s.Estimate}}
 		for i, f := range facts {
 			y := 180 + i*46
 			icon(dx+20, y, 20, 40, 16, subtle, f.glyph)
 			text(dx+50, y, 120, 18, 12, subtle, 0, f.k)
 			text(dx+50, y+18, 286, 22, 14, white, 0, f.v)
 		}
-		box(dx+20, 280, 316, 1, 0, line)
+		box(dx+20, 322, 316, 1, 0, line)
 		badge, c, fill := "Subtitrare externă", green, greenBg
 		if s.Embedded {
 			badge = "Subtitrare integrată"
@@ -456,23 +500,23 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 		if s.Done {
 			badge, c, fill = "Subtitrare lipită în MP4", green, greenBg
 		}
-		box(dx+20, 296, 316, 64, 6, fill)
-		icon(dx+32, 296, 20, 36, 16, c, icCaption)
-		bold(dx+60, 300, 270, 28, 14, c, 0, badge)
-		text(dx+60, 326, 268, 24, 12, white, 0, s.Track)
+		box(dx+20, 338, 316, 64, 6, fill)
+		icon(dx+32, 338, 20, 36, 16, c, icCaption)
+		bold(dx+60, 342, 270, 28, 14, c, 0, badge)
+		text(dx+60, 368, 268, 24, 12, white, 0, s.Track)
 		if s.HasSub && !s.Done {
-			button(4, dx+20, 372, 152, 32, "Schimbă", icCaption, 0)
-			button(43, dx+180, 372, 156, 32, "Scoate", icClose, 0)
+			button(4, dx+20, 414, 152, 32, "Schimbă", icCaption, 0)
+			button(43, dx+180, 414, 156, 32, "Scoate", icClose, 0)
 		} else if !s.Done {
-			button(4, dx+20, 372, 316, 32, "Adaugă subtitrare", icAdd, 1)
+			button(4, dx+20, 414, 316, 32, "Adaugă subtitrare", icAdd, 1)
 		} else {
-			button(67, dx+20, 372, 316, 32, "Deschide folderul", icFolder, 1)
+			button(67, dx+20, 414, 316, 32, "Deschide folderul", icFolder, 1)
 		}
 		note := s.Info
 		if note == "" {
 			note = "Subtitrarea va fi lipită permanent în imagine."
 		}
-		text(dx+20, 414, 316, 20, 12, subtle, 0, note)
+		text(dx+20, 456, 316, 20, 12, subtle, 0, note)
 		pre := 0
 		if s.HasSub {
 			pre = 6
@@ -549,6 +593,13 @@ func shutdownToggle(a *[]tile, s screen, x, y int, box boxFn, text textFn) {
 		box(x+9, y+9, 30, 14, 7, field)
 		box(x+12, y+12, 8, 8, 4, subtle)
 	}
+}
+
+func b2i(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func fontLabel(f string) string {

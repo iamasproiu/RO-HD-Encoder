@@ -51,7 +51,23 @@ func wrapRO(s string) string {
 func styledFilter(dir, s, size string, width, height int) string {
 	return renderFilter(dir, s, size, width, height, false)
 }
+
+// subStyle: how the burned subtitle looks.
+type subStyle struct {
+	Size              string
+	Width, Height     int
+	Turbo             bool
+	High, Yellow, Box bool
+}
+
+func renderStyled(dir, s string, j Job) string {
+	return renderSub(dir, s, subStyle{j.Size, j.Width, j.Height, j.Preset == "turbo", j.SubHigh, j.SubYellow, j.SubBox})
+}
 func renderFilter(dir, s, size string, width, height int, turbo bool) string {
+	return renderSub(dir, s, subStyle{Size: size, Width: width, Height: height, Turbo: turbo})
+}
+func renderSub(dir, s string, st subStyle) string {
+	size, width, height, turbo := st.Size, st.Width, st.Height, st.Turbo
 	fontdir := filepath.Join(dir, "fonts")
 	check(os.MkdirAll(fontdir, 0700))
 	sf := subtitleFont()
@@ -69,6 +85,18 @@ func renderFilter(dir, s, size string, width, height int, turbo bool) string {
 	if height > 0 && width > 0 {
 		fs = int(float64(fs)*min(1.34, max(1.0, 0.5+0.5*float64(width)*9/(16*float64(height)))) + 0.5)
 	}
+	primary, outlineColour, border, outline := "&H00FFFFFF", "&H70000000", 1, "1.15"
+	if st.Yellow {
+		primary = "&H0000E6FF"
+	}
+	if st.Box {
+		// Opaque box (BorderStyle 3): the outline colour is the box, padding 9.
+		outlineColour, border, outline = "&H58000000", 3, "9"
+	}
+	y := 1011
+	if st.High {
+		y = 931
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `[Script Info]
 ScriptType: v4.00+
@@ -79,11 +107,11 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: RO,%s,%d,&H00FFFFFF,&H00FFFFFF,&H70000000,&HFF000000,0,0,0,0,100,100,0,0,1,1.15,0,2,80,80,69,1
+Style: RO,%s,%d,%s,&H00FFFFFF,%s,&HFF000000,0,0,0,0,100,100,0,0,%d,%s,0,2,80,80,69,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-`, face, fs)
+`, face, fs, primary, outlineColour, border, outline)
 	s = strings.ReplaceAll(s, "\r", "")
 	count := 0
 	for _, block := range regexp.MustCompile(`\n[ \t]*\n+`).Split(s, -1) {
@@ -103,12 +131,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 			end = "0" + end
 		}
 		styles := []string{
-			`{\1c&H000000&\1a&H50&\3c&H000000&\3a&H55&\bord3.5\blur5.2\shad0\pos(961,1015)}`,
-			`{\1c&H000000&\1a&H45&\3c&H000000&\3a&H48&\bord1.5\blur1.6\shad0\pos(961,1013)}`,
-			`{\blur0.35\pos(960,1011)}`,
+			fmt.Sprintf(`{\1c&H000000&\1a&H50&\3c&H000000&\3a&H55&\bord3.5\blur5.2\shad0\pos(961,%d)}`, y+4),
+			fmt.Sprintf(`{\1c&H000000&\1a&H45&\3c&H000000&\3a&H48&\bord1.5\blur1.6\shad0\pos(961,%d)}`, y+2),
+			fmt.Sprintf(`{\blur0.35\pos(960,%d)}`, y),
 		}
 		if turbo {
-			styles = []string{`{\bord1.5\shad2\4c&H000000&\4a&H55&\pos(960,1011)}`}
+			styles = []string{fmt.Sprintf(`{\bord1.5\shad2\4c&H000000&\4a&H55&\pos(960,%d)}`, y)}
+		}
+		if st.Box {
+			styles = []string{fmt.Sprintf(`{\pos(960,%d)}`, y)}
 		}
 		for layer, style := range styles {
 			fmt.Fprintf(&b, "Dialogue: %d,%s,%s,RO,,0,0,0,,%s%s\n", layer, start, end, style, t)

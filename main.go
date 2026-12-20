@@ -33,6 +33,16 @@ type Job struct {
 	Codec, Poster                                                     string  // "hevc" for H.265; TMDB poster URL
 	Offset                                                            float64 // subtitle shift in seconds
 	Cue                                                               int     // preview: cue number (0 = first)
+
+	Bitrate, AudioKbps   int               // source video and chosen audio bitrate, kbit/s (0 = unknown)
+	Audio, AudioChannels int               // chosen audio stream (-1 = none) and its channels
+	AudioTracks          map[string]string // "#index" -> label
+	SizeCap              int               // target file size in MB (0 = never larger than the source)
+	OutDir               string            // "" = "RO HD" folder next to the film
+	Tidy, Dialog         bool              // fix subtitle timing; clear dialogue downmix
+	SubHigh, SubYellow   bool              // subtitle style: higher position, yellow text
+	SubBox               bool              // subtitle on a translucent box
+	AudioRates           map[int]int       // audio bitrate per stream, kbit/s
 }
 type Request struct {
 	Action, Key string
@@ -78,23 +88,61 @@ func scan(path string) (j Job) {
 		return
 	}
 	var p struct {
-		Format  struct{ Duration string }
+		Format  struct{ Duration, Bit_rate, Size string }
 		Streams []struct {
 			Index, Channels                                                           int
 			Width, Height                                                             int
 			Codec_type, Codec_name, Color_transfer, Color_primaries, Codec_tag_string string
-			Tags                                                                      struct{ Language, Title string }
-			Disposition                                                               struct{ Forced, Attached_pic int }
+			Bit_rate                                                                  string
+			Tags                                                                      struct {
+				Language, Title string
+				BPS             string `json:"BPS"`
+				BPSEng          string `json:"BPS-eng"`
+			}
+			Disposition struct{ Forced, Attached_pic, Default, Comment int }
 		}
 	}
 	check(json.Unmarshal(b, &p))
 	j.Duration, _ = strconv.ParseFloat(p.Format.Duration, 64)
+	j.Audio = -1
+	j.AudioTracks = map[string]string{}
+	kbps := func(v ...string) int {
+		for _, s := range v {
+			if n, e := strconv.Atoi(strings.TrimSpace(s)); e == nil && n > 0 {
+				return n / 1000
+			}
+		}
+		return 0
+	}
+	videoKbps, audioSum := 0, 0
+	audioRates := map[int]int{}
+	defaultAudio := false
 	auto := []string{}
-	audioSeen := false
 	for _, s := range p.Streams {
-		if !audioSeen && s.Codec_type == "audio" {
-			audioSeen = true
-			j.CopyAudio = s.Codec_name == "aac" && s.Channels == 2
+		if s.Codec_type == "audio" {
+			rate := kbps(s.Bit_rate, s.Tags.BPS, s.Tags.BPSEng)
+			if rate == 0 {
+				rate = 128 * max(2, s.Channels) / 2
+			}
+			audioRates[s.Index], audioSum = rate, audioSum+rate
+			label := strings.TrimSpace(strings.ToUpper(s.Tags.Language) + " " + s.Tags.Title)
+			if label == "" {
+				label = "Audio"
+			}
+			ch := map[int]string{1: "mono", 2: "stereo", 6: "5.1", 8: "7.1"}[s.Channels]
+			if ch == "" {
+				ch = fmt.Sprintf("%d canale", s.Channels)
+			}
+			j.AudioTracks[fmt.Sprintf("#%d", s.Index)] = label + " · " + s.Codec_name + " · " + ch
+			// First track, unless a later one is marked default (and is no commentary).
+			if j.Audio < 0 || !defaultAudio && s.Disposition.Default == 1 && s.Disposition.Comment == 0 {
+				defaultAudio = s.Disposition.Default == 1
+				j.Audio, j.AudioChannels, j.AudioKbps = s.Index, s.Channels, rate
+				j.CopyAudio = s.Codec_name == "aac" && s.Channels == 2
+			}
+		}
+		if s.Codec_type == "video" && s.Disposition.Attached_pic == 0 && videoKbps == 0 {
+			videoKbps = kbps(s.Bit_rate, s.Tags.BPS, s.Tags.BPSEng)
 		}
 		if s.Codec_type == "video" && s.Disposition.Attached_pic == 0 && j.Info == "" {
 			j.Width, j.Height = s.Width, s.Height
@@ -122,6 +170,15 @@ func scan(path string) (j Job) {
 			auto = append(auto, k)
 		}
 	}
+	if videoKbps == 0 && j.Duration > 0 {
+		total := kbps(p.Format.Bit_rate)
+		if size, e := strconv.ParseFloat(p.Format.Size, 64); total == 0 && e == nil {
+			total = int(size * 8 / j.Duration / 1000)
+		}
+		videoKbps = max(0, total-audioSum)
+	}
+	j.Bitrate = videoKbps
+	j.AudioRates = audioRates
 	if j.Info == "" {
 		j.Block = "Lipsește imaginea"
 	}
@@ -222,6 +279,15 @@ func repair(j *Job) {
 		j.Year = y
 	}
 }
+
+// outputPath: the chosen export folder, else "RO HD" next to the film.
+func outputPath(j Job) string {
+	dir := filepath.Join(filepath.Dir(j.Path), "RO HD")
+	if j.OutDir != "" {
+		dir = j.OutDir
+	}
+	return filepath.Join(dir, filename(j))
+}
 func filename(j Job) string {
 	repair(&j)
 	n := strings.Trim(safe.ReplaceAllString(j.Name, ""), " .")
@@ -271,7 +337,7 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	if sample != "" {
 		dest = sample
 	} else if !preview {
-		dest = filepath.Join(filepath.Dir(j.Path), "RO HD", filename(j))
+		dest = outputPath(j)
 		_, e := os.Stat(dest)
 		assert(os.IsNotExist(e), "Destinația există deja sau e inaccesibilă")
 		check(os.MkdirAll(filepath.Dir(dest), 0755))
@@ -297,9 +363,12 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	s := strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț").Replace(string(b))
 	s = regexp.MustCompile(`<[^>]+>|\{[^}]*\}`).ReplaceAllString(s, "")
 	s = shiftSRT(s, j.Offset)
+	if j.Tidy {
+		s = tidySRT(s)
+	}
 	starts, _ := cueTimes(s)
 	assert(len(starts) > 0, "Subtitrare goală")
-	vf := renderFilter(dir, s, j.Size, j.Width, j.Height, j.Preset == "turbo")
+	vf := renderStyled(dir, s, j)
 	vf = scaleFilter(j.Width, j.Height) + vf
 	a := []string{"-i", j.Path}
 	poster := ""
@@ -327,7 +396,7 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	_, e = os.Stat(tmp)
 	assert(os.IsNotExist(e), "Există un export parțial")
 	defer os.Remove(tmp)
-	a = append(a, "-map", "0:a:0?", "-map_metadata", "-1")
+	a = append(a, "-map_metadata:g", "-1", "-map_chapters", "0")
 	a = append(a, profileArgs(j)...)
 	if poster != "" {
 		a = append(a, "-map", "1:v:0", "-c:v:1", "copy", "-disposition:v:1", "attached_pic")
