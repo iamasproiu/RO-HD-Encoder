@@ -58,6 +58,23 @@ func TestAutoSync(t *testing.T) {
 	if r = syncSubtitle(context.Background(), j, srt(1, 0)); r.OK {
 		t.Fatal(r)
 	}
+	// Only a few windows of the film are heard (as for a long film).
+	defer func(n int, w float64) { syncWindows, syncWindow = n, w }(syncWindows, syncWindow)
+	syncWindows, syncWindow = 4, 60
+	if m := speechMap(context.Background(), j); m[int(30/syncStep)] != 0 || m[int(70/syncStep)] == 0 {
+		t.Fatal("windows")
+	}
+	r = syncSubtitle(context.Background(), j, srt(1, -3.2))
+	if !r.OK || math.Abs(r.Offset+3.2) > 0.1 || r.Stretch != 1 {
+		t.Fatal(r)
+	}
+	r = syncSubtitle(context.Background(), j, srt(23.976/25, 1))
+	if !r.OK || r.Stretch != 23.976/25 || math.Abs(r.Offset-1) > 0.2 {
+		t.Fatal(r)
+	}
+	if r = syncSubtitle(context.Background(), j, srt(1, 0)); r.OK {
+		t.Fatal(r)
+	}
 	if out := retimeSRT("1\n00:00:10,000 --> 00:00:12,000\nA\n", 2, 1); !strings.Contains(out, "00:00:21,000 --> 00:00:25,000") {
 		t.Fatal(out)
 	}

@@ -48,7 +48,7 @@ func TestOpenSubtitles(t *testing.T) {
 	osBase = srv.URL
 	defer func() { osBase = "https://api.opensubtitles.com/api/v1" }()
 	j := Job{Path: film, Name: "Film", Year: "2020"}
-	got := downloadSubtitle(j, "k")
+	got, _ := downloadSubtitle(j, "k")
 	if got != filepath.Join(d, "Film.2020.ro.srt") {
 		t.Fatal(got)
 	}

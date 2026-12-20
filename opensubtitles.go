@@ -148,8 +148,9 @@ func findSubtitle(j Job, key string) osFile {
 }
 
 // downloadSubtitle saves the subtitle next to the film as Name.ro.srt (or
-// Name.ro.opensubtitles.srt when that exists) and returns its path.
-func downloadSubtitle(j Job, key string) string {
+// Name.ro.opensubtitles.srt when that exists) and returns its path, and
+// whether it was matched by the file's hash (made for this exact release).
+func downloadSubtitle(j Job, key string) (string, bool) {
 	f := findSubtitle(j, key)
 	var link struct{ Link string }
 	osRequest("POST", "/download", key, map[string]int{"file_id": f.ID}, &link)
@@ -168,7 +169,7 @@ func downloadSubtitle(j Job, key string) string {
 		dest = stem + ".ro.opensubtitles.srt"
 	}
 	check(os.WriteFile(dest, b, 0644))
-	return dest
+	return dest, f.Match
 }
 
 func extOf(p string) string {

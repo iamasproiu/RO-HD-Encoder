@@ -437,7 +437,7 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	check(e)
 	defer os.RemoveAll(dir)
 	s := readSRT(ctx, dir, j)
-	if j.AutoSync && !j.Synced && !preview && sample == "" {
+	if j.AutoSync && !j.Synced && !strings.HasPrefix(j.Sub, "#") && !preview && sample == "" {
 		status("Sincronizez subtitrarea cu vocea…")
 		func() {
 			defer func() {

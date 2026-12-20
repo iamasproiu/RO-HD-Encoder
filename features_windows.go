@@ -88,10 +88,10 @@ func fetchOnline(j *item, key string) {
 			j.note = strings.TrimPrefix(toString(e), "runtime error: ")
 		}
 	}()
-	path := downloadSubtitle(j.Job, key)
+	path, exact := downloadSubtitle(j.Job, key)
 	j.Tracks[path] = filepath.Base(path)
 	j.Sub = path
-	j.Synced = false
+	j.Synced = exact // a hash match is timed for this exact file: no sync pass
 	j.note = "Subtitrare descărcată de pe OpenSubtitles"
 }
 func searchOnline() {

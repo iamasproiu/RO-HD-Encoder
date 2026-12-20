@@ -73,7 +73,7 @@ func audioPlan(j Job) (args []string, kbps int) {
 	switch {
 	case j.Dialog && j.AudioChannels > 2:
 		// Centre channel (dialogue) in front, effects lower, then even loudness.
-		args = append(args, "-filter:a:0", "aformat=channel_layouts=5.1,pan=stereo|FL=FC+0.30*FL+0.30*BL|FR=FC+0.30*FR+0.30*BR,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
+		args = append(args, "-filter:a:0", "aformat=channel_layouts=5.1,pan=stereo|FL=FC+0.30*FL+0.30*BL|FR=FC+0.30*FR+0.30*BR,dynaudnorm=f=250:g=15:m=6:p=0.89,aresample=48000",
 			"-c:a:0", "aac", "-b:a:0", "192k")
 		kbps = 192
 	case j.CopyAudio:
