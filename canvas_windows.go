@@ -32,7 +32,7 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus}
 	if selected >= 0 {
 		j := queue[selected]
 		s.First = selected / 5 * 5
@@ -44,6 +44,9 @@ func state() screen {
 		s.Embedded = strings.HasPrefix(j.Sub, "#")
 		s.SelectedName = j.Name
 		s.SelectedInfo = j.Info
+		if d := runtimeLabel(j.Duration); d != "" {
+			s.SelectedInfo = d + "   ·   " + j.Info
+		}
 		s.Done = j.done
 		s.Block = j.Block
 		if j.Block != "" {

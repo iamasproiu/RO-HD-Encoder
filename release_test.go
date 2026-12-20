@@ -9,3 +9,14 @@ func TestVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeAndKey(t *testing.T) {
+	if runtimeLabel(10143) != "2 h 49 min" || runtimeLabel(2950) != "49 min" || runtimeLabel(0) != "" {
+		t.Fatal(runtimeLabel(10143), runtimeLabel(2950))
+	}
+	builtinKey = "abc"
+	if tmdbKey("") != "abc" || tmdbKey("mine") != "mine" {
+		t.Fatal("key")
+	}
+	builtinKey = ""
+}

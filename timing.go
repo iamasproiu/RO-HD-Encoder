@@ -14,6 +14,18 @@ type clockView struct {
 }
 
 func hhmmss(n int) string { n = max(0, n); return fmt.Sprintf("%02d:%02d:%02d", n/3600, n/60%60, n%60) }
+
+// runtime formats a film's length as 2 h 49 min (or 49 min).
+func runtimeLabel(seconds float64) string {
+	n := int(seconds + 0.5)
+	if n <= 0 {
+		return ""
+	}
+	if n < 3600 {
+		return fmt.Sprintf("%d min", (n+30)/60)
+	}
+	return fmt.Sprintf("%d h %02d min", n/3600, n/60%60)
+}
 func clockAt(start, now time.Time, duration float64, raw string) clockView {
 	elapsed := now.Sub(start).Seconds()
 	r := clockView{Elapsed: hhmmss(int(elapsed)), Remaining: "Se calculează", Finish: "—", FPS: "—"}

@@ -23,7 +23,7 @@ type row struct {
 }
 type screen struct {
 	Clock                                                 clockView
-	Wiki, KeySaved, HasSeed                               bool
+	Wiki, KeySaved, HasSeed, Builtin                      bool
 	SelectedName, SelectedInfo, Track, Output, Block      string
 	Missing                                               int
 	Embedded, Done                                        bool
@@ -238,7 +238,9 @@ func layout(s screen) []tile {
 				button(53+i, 88+i*262, 306, 248, 44, v, s.Size == i)
 			}
 			keyLabel := "TMDB opțional   ·   Fără cheie poți căuta pe Wikipedia RO"
-			if s.HasSeed {
+			if s.Builtin {
+				keyLabel = "TMDB inclus în aplicație   ·   Opțional, poți folosi cheia ta"
+			} else if s.HasSeed {
 				keyLabel = "TMDB   ·   Introdu codul de activare din conversație și apasă Gata"
 			}
 			if s.KeySaved {

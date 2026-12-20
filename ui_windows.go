@@ -241,7 +241,7 @@ func importFiles(paths []string) {
 		alert("Lipsesc FFmpeg sau FFprobe. Pune ambele executabile în folderul aplicației sau reinstalează RO HD Encoder.")
 		return
 	}
-	key := savedKey
+	key := tmdbKey(savedKey)
 	put(ui[31], "Analizez filmele…")
 	async(func() func() {
 		var items []*item
@@ -445,7 +445,7 @@ func action(id, code int) {
 	case 5:
 		if selected >= 0 {
 			j := queue[selected]
-			key := savedKey
+			key := tmdbKey(savedKey)
 
 			copyJob := *j
 			async(func() func() { meta(&copyJob, key); return func() { *j = copyJob; show(selected); refresh() } })
