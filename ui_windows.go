@@ -161,21 +161,27 @@ func save() {
 	if k := choice(21); k >= 0 && k < len(audioKeys) {
 		j.Audio = audioKeys[k]
 		j.AudioChannels, j.AudioKbps = 0, j.AudioRates[j.Audio]
-		label := j.AudioTracks[fmt.Sprintf("#%d", j.Audio)]
-		j.CopyAudio = strings.Contains(label, " aac ") && strings.HasSuffix(label, "stereo")
-		for ch, name := range map[int]string{1: "mono", 2: "stereo", 6: "5.1", 8: "7.1"} {
-			if strings.HasSuffix(label, name) {
-				j.AudioChannels = ch
-			}
+		// Label: "LANG Title · codec · layout[ Atmos]".
+		parts := strings.Split(j.AudioTracks[fmt.Sprintf("#%d", j.Audio)], " · ")
+		layout := parts[len(parts)-1]
+		j.Atmos = strings.HasSuffix(layout, " Atmos")
+		layout = strings.TrimSuffix(layout, " Atmos")
+		if len(parts) >= 3 {
+			j.AudioCodec = parts[len(parts)-2]
 		}
+		j.AudioChannels = map[string]int{"mono": 1, "stereo": 2, "5.1": 6, "7.1": 8}[layout]
+		if j.AudioChannels == 0 {
+			fmt.Sscanf(layout, "%d", &j.AudioChannels)
+		}
+		j.CopyAudio = j.AudioCodec == "aac" && j.AudioChannels == 2
 	}
 }
 func reason(j *item) string {
 	switch {
 	case j.done:
 		return "Salvat"
-	case j.Block != "":
-		return j.Block
+	case blocked(j) != "":
+		return blocked(j)
 	case j.Sub == "":
 		return "Alege subtitrarea"
 	case j.Year != "" && !validYear.MatchString(j.Year):
@@ -282,6 +288,9 @@ func importFiles(paths []string) {
 		return
 	}
 	key := tmdbKey(savedKey)
+	osk := osKey(savedOSKey)
+	start := autoStart
+	autoStart = false
 	put(ui[31], "Analizez filmele…")
 	async(func() func() {
 		var items []*item
@@ -301,6 +310,12 @@ func importFiles(paths []string) {
 			if autoWiki && j.Year != "" && j.Block == "" {
 				meta(j, key)
 			}
+			defer func(j *item, p string) {
+				// No Romanian subtitle with the film: look on OpenSubtitles.
+				if j.Sub == "" && j.Block == "" && !opts.NoAutoSubs && osk != "" {
+					fetchOnline(j, osk)
+				}
+			}(j, p)
 			for _, s := range paths {
 				if isSub(s) {
 					stem := strings.TrimSuffix(p, filepath.Ext(p))
@@ -322,6 +337,11 @@ func importFiles(paths []string) {
 				show(idx)
 			}
 			refresh()
+			if start {
+				// Watched folder: export now (after this import releases the UI).
+				events <- startQueue
+				w("PostMessageW", win, 0x8031, 0, 0)
+			}
 		}
 	})
 }
@@ -405,6 +425,7 @@ func execute(j *item, preview bool) {
 			}
 			finish = func() {
 				current = nil
+				paused = false
 				if err != "" {
 					j.note = err
 					if !preview {
@@ -493,7 +514,7 @@ func action(id, code int) {
 		return
 	}
 	if id == 30 && code == 0 {
-		halt = true
+		halt, paused = true, false
 		api(Request{Action: "stop"})
 		return
 	}
@@ -531,7 +552,7 @@ func action(id, code int) {
 	case 6:
 		if selected >= 0 {
 			j := queue[selected]
-			if j.Sub == "" || j.Block != "" {
+			if j.Sub == "" || blocked(j) != "" {
 				alert("Verifică sursa și subtitrarea.")
 				return
 			}
@@ -705,6 +726,13 @@ func proc(h, m, a, b H) H {
 		(<-events)()
 		return 0
 	case 0x113:
+		if a == 2 {
+			watchTick()
+			return 0
+		}
+		if current != nil && paused {
+			return 0
+		}
 		if current != nil {
 			s := api(Request{Action: "status"}).(string)
 			counter = clockAt(startTime, time.Now(), current.Duration, s)
@@ -820,6 +848,7 @@ func main() {
 	}()
 	initUI()
 	loadKey()
+	loadOSKey()
 	loadPreferences()
 	ff, probe = tool("ffmpeg"), tool("ffprobe")
 	loadQueue()
@@ -833,6 +862,7 @@ func main() {
 	backgroundUpdateCheck()
 	call(sh, "DragAcceptFiles", win, 1)
 	w("SetTimer", win, 1, 600, 0)
+	w("SetTimer", win, 2, 15000, 0) // watched folder
 	w("ShowWindow", win, 5)
 	w("UpdateWindow", win)
 	var data [8]uint64

@@ -18,6 +18,19 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## 0.15.0
+
+- Setări reorganizate pe pagini clare, ca în Windows 11: Video, Subtitrare, Sunet, Automat, General. Fiecare opțiune are o explicație scurtă.
+- Subtitrare pe pistă separată (fără reencodare): imaginea și sunetul se copiază, exportul durează câteva secunde, HDR10 și Dolby Vision (inclusiv profilul 5) rămân intacte. Subtitrarea se poate opri din player.
+- Sincronizare automată cu vocea: înainte de export, aplicația potrivește replicile cu vorbirea (decalaj de până la 90 s și diferențe 25/24/23,976 fps). Butonul „Sincronizează” din Detalii face asta la cerere.
+- Căutare de subtitrări în română pe OpenSubtitles (după amprenta fișierului, apoi după titlu și an), automat la filmele fără subtitrare sau cu „Caută online”. Cheia API: din secretul OPENSUBTITLES_API_KEY la compilare sau în Setări › General.
+- AV1 (NVIDIA RTX 40 și mai noi, sau procesorul): fișiere cu încă ~20–30% mai mici decât H.265.
+- Rezoluție 720p pentru telefon, cu subtitrare mai mare.
+- Folder urmărit: filmele copiate acolo se adaugă și se encodează singure.
+- Pauză și continuare în timpul encodării.
+- Numele fișierului la alegere: Titlu.2014, Titlu (2014) pentru Plex/Jellyfin, titlu-2014 sau titlu_2014 pentru web.
+- Insigne la fiecare film pentru sursă și export: 4K, 1080p, 720p, HDR10, HLG, Dolby Vision, Atmos, 5.1, H.265, AV1.
+
 ## 0.14.0
 
 - Filmele HDR10, HLG și Dolby Vision 8.1/8.4 nu mai sunt blocate. Implicit HDR-ul se păstrează: H.265 pe 10 biți cu etichetele de culoare ale sursei, iar subtitrarea e ținută la luminozitatea albului de referință (203 niți), ca să nu orbească pe televizor. Opțional, în Export video: conversie corectă în SDR (tone mapping Hable), pentru ecrane obișnuite.

@@ -57,6 +57,13 @@ func method(obj H, n int, args ...H) H {
 
 var lastTaskbar = -2
 
+// taskbarState: 2 normal (green), 8 paused (yellow).
+func taskbarState(state H) {
+	if t := taskbarList(); t != 0 {
+		method(t, 10, win, state)
+	}
+}
+
 // taskbarProgress shows the export on the taskbar button: -1 hides it.
 func taskbarProgress(p int) {
 	if p == lastTaskbar {
@@ -198,6 +205,9 @@ func loadQueue() {
 		}
 		if it.Tracks == nil {
 			it.Tracks = map[string]string{}
+		}
+		if !it.Done && (it.VCodec == "" || strings.HasPrefix(it.Block, "HDR / Dolby")) {
+			it.Job = rescan(it.Job) // saved by 0.14 or older: read codec, HDR and sound again
 		}
 		queue = append(queue, &item{Job: it.Job, done: it.Done, note: it.Note, elapsed: it.Elapsed})
 	}
@@ -417,14 +427,14 @@ func download(link, dest string) error {
 	return os.Rename(dest+".part", dest)
 }
 
-func isSettings(p int) bool { return p == 1 || p == 3 || p == 4 }
+func isSettings(p int) bool { return p == 1 || p >= 3 && p <= 6 }
 
 var audioKeys []int
 
 // chooseFolder shows the Windows folder picker; "" when cancelled.
-func chooseFolder() string {
+func chooseFolder(prompt string) string {
 	call(ole, "CoInitializeEx", 0, 2)
-	title := str("Alege folderul în care se salvează filmele encodate")
+	title := str(prompt)
 	name := make([]uint16, 260)
 	info := struct {
 		Owner, Root H

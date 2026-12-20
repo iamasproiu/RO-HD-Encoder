@@ -23,7 +23,8 @@ jobs:
           go test .
           if ($LASTEXITCODE) { throw 'Tests failed' }
           if (-not $env:TMDB_API_KEY) { Write-Warning 'TMDB_API_KEY secret missing: building without a built-in TMDB key' }
-          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$($v.Substring(1)) -X main.builtinKey=$env:TMDB_API_KEY" -o setup/encoder.exe .
+          if (-not $env:OPENSUBTITLES_API_KEY) { Write-Warning 'OPENSUBTITLES_API_KEY secret missing: users add their own OpenSubtitles key in Settings' }
+          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$($v.Substring(1)) -X main.builtinKey=$env:TMDB_API_KEY -X main.builtinOSKey=$env:OPENSUBTITLES_API_KEY" -o setup/encoder.exe .
           if ($LASTEXITCODE) { throw 'Build failed' }
           go test ./setup
           if ($LASTEXITCODE) { throw 'Setup tests failed' }
@@ -33,3 +34,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}

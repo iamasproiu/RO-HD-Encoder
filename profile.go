@@ -15,16 +15,24 @@ func decodeArgs(j Job) []string {
 }
 
 // scaleFilter caps the picture at 1920×1080 (like HandBrake's 1080p presets),
-// before the subtitle is drawn: 4K sources encode several times faster.
-func scaleFilter(width, height int) string {
-	if width <= 1920 && height <= 1080 {
+// or 1280×720 for phones, before the subtitle is drawn: 4K sources encode
+// several times faster.
+func scaleFilter(j Job) string {
+	w, h := 1920, 1080
+	if j.Res720 {
+		w, h = 1280, 720
+	}
+	if j.Width <= w && j.Height <= h {
 		return ""
 	}
-	return "scale=w=1920:h=1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,"
+	return fmt.Sprintf("scale=w=%d:h=%d:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,", w, h)
 }
 
 // keepHDR: the export stays HDR (HEVC 10-bit with the source's colour tags).
 func keepHDR(j Job) bool { return (j.HDR == "pq" || j.HDR == "hlg") && !j.ToSDR }
+
+// remuxable: the source picture can go into MP4 untouched.
+func remuxable(j Job) bool { return j.VCodec == "h264" || j.VCodec == "hevc" || j.VCodec == "av1" }
 
 // colourFilter goes after scaling, before the subtitle. HDR kept: 10-bit
 // planes for the subtitle. HDR to SDR: tone mapping
@@ -100,6 +108,10 @@ func audioPlan(j Job) (args []string, kbps int) {
 func videoRate(j Job) (target, ceiling int) {
 	_, audio := audioPlan(j)
 	ceiling = j.Bitrate
+	if j.Res720 && j.Width*j.Height > 1280*720 && ceiling > 0 {
+		// Fewer pixels need fewer bits: scale the ceiling, with some headroom.
+		ceiling = min(ceiling, int(float64(ceiling)*1.3*1280*720/float64(j.Width*j.Height)))
+	}
 	if j.SizeCap > 0 && j.Duration > 0 {
 		t := int(float64(j.SizeCap)*8000*0.97/j.Duration) - audio
 		t = max(t, 600)
@@ -112,6 +124,13 @@ func videoRate(j Job) (target, ceiling int) {
 
 // estimateMB is the largest size the export can reach, 0 if unknown.
 func estimateMB(j Job) int {
+	if j.SoftSub && remuxable(j) {
+		_, audio := audioPlan(j)
+		if j.Bitrate == 0 || j.Duration <= 0 {
+			return 0
+		}
+		return int(float64(j.Bitrate+audio) * j.Duration / 8000)
+	}
 	target, ceiling := videoRate(j)
 	v := max(target, ceiling)
 	if v == 0 || j.Duration <= 0 {
@@ -122,16 +141,20 @@ func estimateMB(j Job) int {
 }
 
 func profileArgs(j Job) []string {
-	hevc := j.Codec == "hevc" || keepHDR(j) // 10-bit HDR needs HEVC
+	av1 := j.Codec == "av1"
+	hevc := j.Codec == "hevc" || keepHDR(j) && !av1 // 10-bit HDR needs HEVC or AV1
 	target, ceiling := videoRate(j)
 	k := func(v int) string { return fmt.Sprintf("%dk", v) }
 	var a []string
 	if j.Preset == "cpu" {
-		enc, crf := "libx264", "22"
-		if hevc {
+		enc, crf, preset := "libx264", "22", "veryfast"
+		switch {
+		case av1:
+			enc, crf, preset = "libsvtav1", "30", "8"
+		case hevc:
 			enc, crf = "libx265", "24"
 		}
-		a = []string{"-c:v:0", enc, "-preset", "veryfast"}
+		a = []string{"-c:v:0", enc, "-preset", preset}
 		if target > 0 {
 			a = append(a, "-b:v:0", k(target), "-maxrate", k(target*3/2), "-bufsize", k(target*2))
 		} else {
@@ -143,7 +166,7 @@ func profileArgs(j Job) []string {
 		if hevc {
 			a = append(a, "-x265-params", "log-level=error")
 		}
-		if keepHDR(j) {
+		if keepHDR(j) && hevc {
 			a = append(a, "-profile:v:0", "main10")
 		}
 	} else {
@@ -152,11 +175,14 @@ func profileArgs(j Job) []string {
 			p = "p1"
 		}
 		enc, cq := "h264_nvenc", "22"
-		if hevc {
+		switch {
+		case av1:
+			enc, cq = "av1_nvenc", "30"
+		case hevc:
 			enc, cq = "hevc_nvenc", "24"
 		}
 		a = []string{"-c:v:0", enc, "-preset", p, "-rc", "vbr", "-rc-lookahead", "0"}
-		if keepHDR(j) {
+		if keepHDR(j) && hevc {
 			a = append(a, "-profile:v:0", "main10")
 		}
 		if target > 0 {

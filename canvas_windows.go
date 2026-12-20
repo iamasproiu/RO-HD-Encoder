@@ -23,9 +23,9 @@ func switchPage(p int) {
 	page = p
 	focus = 0
 	hover = 0
-	for _, id := range []int{10, 11, 12, 13, 14, 15, 16, 20, 21} {
+	for _, id := range []int{10, 11, 12, 13, 14, 15, 16, 20, 21, 22} {
 		show := 0
-		if (p == 4 && id == 20) || (p == 2 && id != 20) {
+		if (p == 4 && (id == 20 || id == 22)) || (p == 2 && id != 20 && id != 22) {
 			show = 5
 		}
 		w("ShowWindow", ui[id], H(show))
@@ -34,11 +34,12 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0), SizeCap: opts.SizeCap, OutDir: opts.OutDir, Tidy: opts.Tidy, Dialog: opts.Dialog, SubHigh: opts.SubHigh, SubYellow: opts.SubYellow, SubBox: opts.SubBox, ToSDR: opts.HDRToSDR, Surround: !opts.NoSurround}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0), SizeCap: opts.SizeCap, OutDir: opts.OutDir, Tidy: opts.Tidy, Dialog: opts.Dialog, SubHigh: opts.SubHigh, SubYellow: opts.SubYellow, SubBox: opts.SubBox, ToSDR: opts.HDRToSDR, Surround: !opts.NoSurround, Res720: opts.Res720, SoftSub: opts.SoftSub, AutoSync: !opts.NoAutoSync, AutoSubs: !opts.NoAutoSubs, WatchDir: opts.WatchDir, NameStyle: max(0, indexOf(nameStyles, opts.NameStyle)), Paused: paused, OSKeySaved: savedOSKey != "", OSBuiltin: builtinOSKey != ""}
+	s.NameExample = filename(Job{Path: "Interstellar.2014.mkv", Name: "Interstellar", Year: "2014", NameStyle: opts.NameStyle})
 	if selected >= 0 {
 		j := queue[selected]
 		s.First = selected / perPage * perPage
-		s.HasSub = j.Sub != "" && j.Block == ""
+		s.HasSub = j.Sub != "" && blocked(j) == ""
 		s.Source = filepath.Base(j.Path)
 		s.Info = j.note
 		s.Output = filename(j.Job)
@@ -70,9 +71,11 @@ func state() screen {
 		} else {
 			s.Estimate = "Necunoscută"
 		}
-		s.Block = j.Block
-		if j.Block != "" {
-			s.Info = j.Block
+		s.Block = blockReason(preview)
+		s.SrcBadges, s.OutBadges = badges(preview)
+		s.NameExample = filename(preview)
+		if s.Block != "" {
+			s.Info = s.Block
 		} else if j.Sub == "" {
 			s.Info = "Adaugă un SRT sau alege o pistă din Detalii."
 		} else if s.Info == "" && reason(j) == "Date RO lipsă" {
@@ -80,9 +83,10 @@ func state() screen {
 		} else if s.Info == "" && j.Year == "" {
 			s.Info = "An necunoscut. Îl poți adăuga în Detalii."
 		}
-		if s.Info == "" && j.Sub != "" {
+		if s.Info == "" && j.Sub != "" && !j.Synced {
 			s.Info = cachedSync(j.Job)
 		}
+
 		if j.done {
 			s.Info = "Salvat în RO HD   ·   Durată: " + j.elapsed
 		}
@@ -229,7 +233,7 @@ func rescale(newDPI H, suggested *rect) {
 		w("MoveWindow", h, H(px(r[0])), H(px(r[1])), H(px(r[2])), H(px(r[3])), 0)
 		msg(h, 0x30, font, 0)
 	}
-	for _, id := range []int{10, 11, 12, 13, 14, 20} {
+	for _, id := range []int{10, 11, 12, 13, 14, 20, 22} {
 		msg(ui[id], 0xd3, 3, H(px(7))|H(px(7))<<16)
 	}
 	call(g, "DeleteObject", old)
@@ -250,7 +254,7 @@ func hit(b H) int {
 	return 0
 }
 func click(id int) {
-	if id == 0 || busy && id != 30 && id != 68 {
+	if id == 0 || busy && id != 30 && id != 68 && id != 35 {
 		return
 	}
 	save()
@@ -272,7 +276,7 @@ func click(id int) {
 	case id == 46 && page == 0:
 		return
 	case id == 42 || id == 46:
-		if isSettings(page) && (!applyKey() || !savePreferences()) {
+		if isSettings(page) && (!applyKey() || !applyOSKey() || !savePreferences()) {
 			return
 		}
 		switchPage(0)
@@ -280,10 +284,43 @@ func click(id int) {
 		switchPage(3)
 	case id == 81:
 		switchPage(4)
+	case id == 33:
+		switchPage(5)
+	case id == 34:
+		switchPage(6)
+	case id == 91:
+		codec = 2
+	case id == 92 || id == 93:
+		opts.Res720 = id == 93
+	case id == 94 || id == 95:
+		opts.SoftSub = id == 95
+	case id == 96:
+		opts.NoAutoSync = !opts.NoAutoSync
+	case id == 97:
+		opts.NoAutoSubs = !opts.NoAutoSubs
+	case id >= 24 && id <= 27:
+		opts.NameStyle = nameStyles[id-24]
+	case id == 47:
+		if dir := chooseFolder("Alege folderul urmărit: filmele puse aici se encodează singure"); dir != "" {
+			if strings.EqualFold(filepath.Clean(dir), filepath.Clean(opts.OutDir)) {
+				alert("Folderul urmărit trebuie să fie altul decât folderul de export.")
+			} else {
+				opts.WatchDir = dir
+				watchSizes = map[string]int64{}
+			}
+		}
+	case id == 48:
+		opts.WatchDir = ""
+	case id == 35:
+		togglePause()
+	case id == 65 && selected >= 0:
+		syncNow()
+	case id == 66 && selected >= 0:
+		searchOnline()
 	case id >= 72 && id <= 75:
 		opts.SizeCap = id - 72
 	case id == 76:
-		if dir := chooseFolder(); dir != "" {
+		if dir := chooseFolder("Alege folderul în care se salvează filmele encodate"); dir != "" {
 			opts.OutDir = dir
 		}
 	case id == 77:
@@ -347,13 +384,14 @@ func click(id int) {
 		revealFile(outputPath(j.Job))
 	case (id == 62 || id == 63 || id == 64) && selected >= 0:
 		j := queue[selected]
+		j.Synced = true // decided by hand
 		switch id {
 		case 62:
 			j.Offset -= 0.5
 		case 63:
 			j.Offset += 0.5
 		default:
-			j.Offset = 0
+			j.Offset, j.Stretch = 0, 0
 		}
 		refresh()
 	case id == 57:
@@ -369,8 +407,9 @@ func click(id int) {
 }
 func initUI() {
 	x0 := navW + 32
-	k := keyField()
-	edit(20, x0+k.x+8, k.y+4, k.w-16, k.h-8, 0xa0)
+	for _, k := range keyFields() {
+		edit(k.id, x0+k.x+8, k.y+4, k.w-16, k.h-8, 0xa0)
+	}
 	ctrl(19, "BUTTON", "", 3, 0, 0, 1, 1)
 	msg(ui[19], 0xf1, 0, 0)
 	for _, f := range detailFields() {
@@ -432,6 +471,7 @@ func keyboard(key H) bool {
 	if key == 27 {
 		if isSettings(page) {
 			put(ui[20], savedKey)
+			put(ui[22], savedOSKey)
 		}
 		click(42)
 		return true
@@ -532,4 +572,15 @@ func subtitleMenu() {
 		show(selected)
 		refresh()
 	}
+}
+
+var nameStyles = []string{"", "plex", "dash", "under"}
+
+func indexOf(list []string, v string) int {
+	for i, x := range list {
+		if x == v {
+			return i
+		}
+	}
+	return -1
 }

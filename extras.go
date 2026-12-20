@@ -32,9 +32,16 @@ func srtStamp(t float64) string {
 }
 
 // shiftSRT moves every cue by offset seconds; cues that end before the film
-// starts are dropped, starts below zero are clamped.
-func shiftSRT(s string, offset float64) string {
-	if offset == 0 {
+// starts are dropped.
+func shiftSRT(s string, offset float64) string { return retimeSRT(s, 1, offset) }
+
+// retimeSRT maps every cue time t to t*stretch + offset (stretch 0 means 1):
+// stretch fixes subtitles made for another frame rate (25 vs 23,976 fps).
+func retimeSRT(s string, stretch, offset float64) string {
+	if stretch == 0 {
+		stretch = 1
+	}
+	if offset == 0 && stretch == 1 {
 		return s
 	}
 	blocks := regexp.MustCompile(`\n[ \t]*\n+`).Split(strings.ReplaceAll(s, "\r", ""), -1)
@@ -44,8 +51,8 @@ func shiftSRT(s string, offset float64) string {
 		if m == nil {
 			continue
 		}
-		start := srtSeconds(b[m[2]:m[3]]) + offset
-		end := srtSeconds(b[m[4]:m[5]]) + offset
+		start := srtSeconds(b[m[2]:m[3]])*stretch + offset
+		end := srtSeconds(b[m[4]:m[5]])*stretch + offset
 		if end <= 0 {
 			continue
 		}

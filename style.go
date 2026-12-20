@@ -66,7 +66,11 @@ func renderStyled(dir, s string, j Job) string {
 	if keepHDR(j) {
 		hdr = j.HDR
 	}
-	return renderSub(dir, s, subStyle{j.Size, j.Width, j.Height, j.Preset == "turbo", j.SubHigh, j.SubYellow, j.SubBox, hdr})
+	size := j.Size
+	if j.Res720 { // phone screens: one step larger
+		size = map[string]string{"S": "M", "M": "L", "L": "L", "": "L"}[size]
+	}
+	return renderSub(dir, s, subStyle{size, j.Width, j.Height, j.Preset == "turbo", j.SubHigh, j.SubYellow, j.SubBox, hdr})
 }
 func renderFilter(dir, s, size string, width, height int, turbo bool) string {
 	return renderSub(dir, s, subStyle{Size: size, Width: width, Height: height, Turbo: turbo})

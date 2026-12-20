@@ -8,7 +8,7 @@ import (
 )
 
 func TestLayouts(t *testing.T) {
-	for i, s := range []screen{{}, {Count: 3, Ready: 2, Running: true, Busy: true, Percent: 60, Clock: clockView{"00:04:12", "00:02:48", "18:37:05", "411 fps", 60}, HasSub: true, SelectedName: "Interstellar", SelectedInfo: "1920 × 800  ·  H.264", Track: "Română  ·  SRT  ·  #2", Embedded: true, Output: "Interstellar.2014.mp4", Rows: []row{{0, "Interstellar  (2014)", "1920 × 800 · h264", "Integrată  ·  ron", "În curs", true, true, false, "2 h 49 min"}, {1, "Dune  (2021)", "1920 × 804 · h264", "Dune.ro.srt", "Pregătit", false, true, false, ""}, {2, "Doomsday Avengers  (2026)", "1920 × 800 · h264", "Fără subtitrare", "Alege subtitrarea", false, false, false, ""}}}, {Page: 1}, {Page: 1, KeySaved: true, Preset: 3}, {Page: 2, Source: "Interstellar.2014.mkv"}} {
+	for i, s := range []screen{{}, {Count: 3, Ready: 2, Running: true, Busy: true, Percent: 60, Clock: clockView{"00:04:12", "00:02:48", "18:37:05", "411 fps", 60}, HasSub: true, SelectedName: "Interstellar", SelectedInfo: "1920 × 800  ·  H.264", Track: "Română  ·  SRT  ·  #2", Embedded: true, Output: "Interstellar.2014.mp4", Rows: []row{{0, "Interstellar  (2014)", "1920 × 800 · h264", "Integrată  ·  ron", "În curs", true, true, false, "2 h 49 min"}, {1, "Dune  (2021)", "1920 × 804 · h264", "Dune.ro.srt", "Pregătit", false, true, false, ""}, {2, "Doomsday Avengers  (2026)", "1920 × 800 · h264", "Fără subtitrare", "Alege subtitrarea", false, false, false, ""}}}, {Page: 1}, {Page: 1, KeySaved: true, Preset: 3}, {Page: 2, Source: "Interstellar.2014.mkv"}, {Page: 3, SoftSub: true, Size: 2}, {Page: 4, OutDir: `D:\Filme`, OSKeySaved: true}, {Page: 5}, {Page: 6, WatchDir: `D:\Watch`}, {Page: 1, Codec: 2, Res720: true, SizeCap: 3, ToSDR: true}, {Count: 1, Running: true, Paused: true, SrcBadges: []string{"4K", "Dolby Vision", "Atmos"}, OutBadges: []string{"1080p", "HDR10", "H.265", "5.1"}, SelectedName: "Dune", Rows: []row{{0, "Dune", "", "", "În curs", true, true, false, ""}}}} {
 		a := layout(s)
 		for k, q := range a {
 			if q.X+q.W > winW || q.Y+q.H > winH {
@@ -51,6 +51,14 @@ func TestStart(t *testing.T) {
 		}
 		if !found {
 			t.Fatal("blocked")
+		}
+	}
+}
+
+func TestNameStyles(t *testing.T) {
+	for style, want := range map[string]string{"": "Fast & Furious Ăîșț.2014.mp4", "plex": "Fast & Furious Ăîșț (2014).mp4", "dash": "fast-and-furious-aist-2014.mp4", "under": "fast_and_furious_aist_2014.mp4"} {
+		if got := filename(Job{Path: "x.mkv", Name: "Fast & Furious Ăîșț", Year: "2014", NameStyle: style}); got != want {
+			t.Error(style, got)
 		}
 	}
 }

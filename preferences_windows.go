@@ -16,7 +16,7 @@ type preferences struct {
 	Preset, Size  int
 	Require, Wiki bool
 	Auto          *bool // since 0.11: automatic lookup, on unless turned off
-	Codec         int   // 0 H.264, 1 H.265
+	Codec         int   // 0 H.264, 1 H.265, 2 AV1
 	Export        *exportOptions
 }
 
@@ -29,6 +29,10 @@ type exportOptions struct {
 	Tidy, Dialog               bool
 	SubHigh, SubYellow, SubBox bool
 	HDRToSDR, NoSurround       bool // 0.14: defaults keep HDR and add the surround track
+	Res720, SoftSub            bool // 0.15: phone size; subtitle as a separate track (no re-encode)
+	NoAutoSync, NoAutoSubs     bool // 0.15: defaults sync to the speech and search OpenSubtitles
+	WatchDir                   string
+	NameStyle                  string
 }
 
 var opts = exportOptions{Tidy: true, Dialog: true}
@@ -37,11 +41,12 @@ var opts = exportOptions{Tidy: true, Dialog: true}
 func applyOptions(j *Job) {
 	j.Preset = []string{"balanced", "fast", "cpu", "turbo"}[max(0, choice(17))]
 	j.Size = []string{"M", "S", "L"}[max(0, choice(18))]
-	j.Codec = []string{"h264", "hevc"}[codec]
+	j.Codec = []string{"h264", "hevc", "av1"}[codec]
 	j.SizeCap = sizePresets[opts.SizeCap]
 	j.OutDir, j.Tidy, j.Dialog = opts.OutDir, opts.Tidy, opts.Dialog
 	j.SubHigh, j.SubYellow, j.SubBox = opts.SubHigh, opts.SubYellow, opts.SubBox
 	j.ToSDR, j.Surround = opts.HDRToSDR, !opts.NoSurround
+	j.Res720, j.SoftSub, j.AutoSync, j.NameStyle = opts.Res720, opts.SoftSub, !opts.NoAutoSync, opts.NameStyle
 }
 
 func prefsFile() string { return filepath.Join(filepath.Dir(vault), "settings.json") }
@@ -59,8 +64,8 @@ func loadPreferences() {
 	if p.Require {
 		msg(ui[19], 0xf1, 1, 0)
 	}
-	if p.Codec == 1 {
-		codec = 1
+	if p.Codec == 1 || p.Codec == 2 {
+		codec = p.Codec
 	}
 	if p.Export != nil && p.Export.SizeCap >= 0 && p.Export.SizeCap < len(sizePresets) {
 		opts = *p.Export

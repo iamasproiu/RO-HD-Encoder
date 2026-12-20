@@ -35,7 +35,7 @@ func TestTurbo(t *testing.T) {
 }
 
 func TestFourKToHD(t *testing.T) {
-	if scaleFilter(1920, 800) != "" || !strings.HasPrefix(scaleFilter(3840, 1600), "scale=") {
+	if scaleFilter(Job{Width: 1920, Height: 800}) != "" || !strings.HasPrefix(scaleFilter(Job{Width: 3840, Height: 1600}), "scale=") || !strings.Contains(scaleFilter(Job{Width: 1920, Height: 1080, Res720: true}), "1280") {
 		t.Fatal("scale")
 	}
 	if strings.Contains(strings.Join(decodeArgs(Job{Preset: "cpu"}), " "), "cuda") || !strings.Contains(strings.Join(decodeArgs(Job{Preset: "turbo"}), " "), "cuda") {

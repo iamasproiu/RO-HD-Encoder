@@ -47,6 +47,15 @@ type Job struct {
 	ToSDR                bool              // convert HDR to SDR instead of keeping it
 	Surround             bool              // add the original 5.1/Atmos track next to the stereo one
 	AudioCodec           string            // codec of the chosen audio track
+	VCodec               string            // source video codec
+	SoftSub              bool              // subtitle as a separate MP4 track, picture and sound copied
+	Res720               bool              // phone: 1280×720
+	AutoSync             bool              // match the subtitle to the speech before export
+	Synced               bool              // sync already decided (automatically or by hand)
+	Stretch              float64           // subtitle speed factor (0 = 1, e.g. 25/23.976)
+	DV                   int               // Dolby Vision profile of the source (0 = none)
+	Atmos                bool              // the chosen audio track carries Dolby Atmos
+	NameStyle            string            // output name: "" Titlu.2014, "plex" Titlu (2014), "dash" titlu-2014, "under" titlu_2014
 }
 type Request struct {
 	Action, Key string
@@ -56,6 +65,7 @@ type Request struct {
 var lock sync.Mutex
 var progress string
 var stop context.CancelFunc
+var active *os.Process // the running FFmpeg, for pause and resume
 
 func status(s string) { lock.Lock(); progress = s; lock.Unlock() }
 func check(e error) {
@@ -97,7 +107,7 @@ func scan(path string) (j Job) {
 			Index, Channels                                                           int
 			Width, Height                                                             int
 			Codec_type, Codec_name, Color_transfer, Color_primaries, Codec_tag_string string
-			Bit_rate                                                                  string
+			Bit_rate, Profile                                                         string
 			Tags                                                                      struct {
 				Language, Title string
 				BPS             string `json:"BPS"`
@@ -141,11 +151,15 @@ func scan(path string) (j Job) {
 			if ch == "" {
 				ch = fmt.Sprintf("%d canale", s.Channels)
 			}
+			atmos := strings.Contains(strings.ToLower(s.Profile+" "+s.Tags.Title), "atmos")
+			if atmos {
+				ch += " Atmos"
+			}
 			j.AudioTracks[fmt.Sprintf("#%d", s.Index)] = label + " · " + s.Codec_name + " · " + ch
 			// First track, unless a later one is marked default (and is no commentary).
 			if j.Audio < 0 || !defaultAudio && s.Disposition.Default == 1 && s.Disposition.Comment == 0 {
 				defaultAudio = s.Disposition.Default == 1
-				j.Audio, j.AudioChannels, j.AudioKbps, j.AudioCodec = s.Index, s.Channels, rate, s.Codec_name
+				j.Audio, j.AudioChannels, j.AudioKbps, j.AudioCodec, j.Atmos = s.Index, s.Channels, rate, s.Codec_name, atmos
 				j.CopyAudio = s.Codec_name == "aac" && s.Channels == 2
 			}
 		}
@@ -165,10 +179,7 @@ func scan(path string) (j Job) {
 				dv = 5 // Dolby Vision without a configuration record: assume no HDR10 base
 			}
 			j.HDR, j.Info = colourInfo(s.Color_transfer, s.Color_primaries, dv, compat, j.Info)
-			if j.HDR == "dv5" {
-				j.HDR = ""
-				j.Block = "Dolby Vision profil 5 · fără strat HDR10, culorile nu pot fi redate corect"
-			}
+			j.VCodec, j.DV = s.Codec_name, dv
 		}
 		if s.Codec_type != "subtitle" {
 			continue
@@ -241,6 +252,10 @@ func run(ctx context.Context, dir string, args ...string) {
 	pipe, e := c.StdoutPipe()
 	check(e)
 	check(c.Start())
+	lock.Lock()
+	active = c.Process
+	lock.Unlock()
+	defer func() { lock.Lock(); active = nil; lock.Unlock() }()
 	scan := bufio.NewScanner(pipe)
 	fps := ""
 	for scan.Scan() {
@@ -310,11 +325,50 @@ func outputPath(j Job) string {
 func filename(j Job) string {
 	repair(&j)
 	n := strings.Trim(safe.ReplaceAllString(j.Name, ""), " .")
+	year := ""
 	if validYear.MatchString(j.Year) {
-		n += "." + j.Year
+		year = j.Year
 	}
-	return n + ".mp4"
+	return styledName(n, year, j.NameStyle) + ".mp4"
 }
+
+// styledName builds the output name: "Interstellar.2014", "Interstellar (2014)"
+// (Plex, Jellyfin, Kodi) or, for the web, "interstellar-2014" / "interstellar_2014":
+// lower case, no diacritics, spaces or symbols.
+func styledName(name, year, style string) string {
+	switch style {
+	case "plex":
+		if year != "" {
+			return name + " (" + year + ")"
+		}
+		return name
+	case "dash", "under":
+		sep := map[string]string{"dash": "-", "under": "_"}[style]
+		plain := strings.NewReplacer("ă", "a", "â", "a", "î", "i", "ș", "s", "ş", "s", "ț", "t", "ţ", "t", "é", "e", "è", "e", "ë", "e", "á", "a", "à", "a", "ä", "a", "ö", "o", "ó", "o", "ü", "u", "ú", "u", "ñ", "n", "ç", "c", "&", " and ").Replace(strings.ToLower(name + " " + year))
+		var b strings.Builder
+		gap := false
+		for _, r := range plain {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				if gap && b.Len() > 0 {
+					b.WriteString(sep)
+				}
+				b.WriteRune(r)
+				gap = false
+			} else if r != '\'' {
+				gap = true
+			}
+		}
+		if b.Len() == 0 {
+			return "film"
+		}
+		return b.String()
+	}
+	if year != "" {
+		return name + "." + year
+	}
+	return name
+}
+
 func subtitleLabel(j Job) string {
 	if j.Sub == "" {
 		return "Fără subtitrare"
@@ -351,7 +405,7 @@ func process(ctx context.Context, j Job, preview bool) string {
 	return processSample(ctx, j, preview, "", 0)
 }
 func processSample(ctx context.Context, j Job, preview bool, sample string, seconds float64) string {
-	assert(j.Sub != "" && j.Block == "", "Verifică subtitrarea și sursa")
+	assert(j.Sub != "" && blockReason(j) == "", "Verifică subtitrarea și sursa")
 	dest := ""
 	if sample != "" {
 		dest = sample
@@ -364,24 +418,22 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	dir, e := os.MkdirTemp("", "rohd")
 	check(e)
 	defer os.RemoveAll(dir)
-	args := []string{}
-	if strings.HasPrefix(j.Sub, "#") {
-		args = []string{"-i", j.Path, "-map", "0:" + j.Sub[1:]}
-	} else {
-		b, e := os.ReadFile(j.Sub)
-		check(e)
-		s := decode(b, j.Encoding)
-		assert(!strings.ContainsAny(s, "\x00�"), "Verifică formatul textului. Salvează subtitrarea în UTF-8.")
-		src := "source" + filepath.Ext(j.Sub)
-		check(os.WriteFile(filepath.Join(dir, src), []byte(s), 0600))
-		args = []string{"-i", src}
+	s := readSRT(ctx, dir, j)
+	if j.AutoSync && !j.Synced && !preview && sample == "" {
+		status("Sincronizez subtitrarea cu vocea…")
+		func() {
+			defer func() {
+				if ctx.Err() != nil {
+					panic("Oprit")
+				}
+				recover() // no usable sound: export with the subtitle as it is
+			}()
+			if r := syncSubtitle(ctx, j, s); r.OK {
+				j.Offset, j.Stretch = r.Offset, r.Stretch
+			}
+		}()
 	}
-	run(ctx, dir, append(args, "-c:s", "srt", "raw.srt")...)
-	b, e := os.ReadFile(filepath.Join(dir, "raw.srt"))
-	check(e)
-	s := strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț").Replace(string(b))
-	s = regexp.MustCompile(`<[^>]+>|\{[^}]*\}`).ReplaceAllString(s, "")
-	s = shiftSRT(s, j.Offset)
+	s = retimeSRT(s, j.Stretch, j.Offset)
 	if j.Tidy {
 		s = tidySRT(s)
 	}
@@ -390,7 +442,10 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	if preview {
 		j.ToSDR = true // the preview frame is a JPEG: always SDR
 	}
-	vf := scaleFilter(j.Width, j.Height) + colourFilter(j) + renderStyled(dir, s, j)
+	if j.SoftSub && remuxable(j) && !preview && sample == "" {
+		return remux(ctx, dir, j, s, dest)
+	}
+	vf := scaleFilter(j) + colourFilter(j) + renderStyled(dir, s, j)
 	a := []string{"-i", j.Path}
 	poster := ""
 	if !preview && sample == "" && j.Poster != "" {
@@ -428,11 +483,18 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 			// GPU decoding unavailable for this file or driver: decode on the CPU.
 			if x := recover(); x != nil {
 				if len(hw) == 0 || ctx.Err() != nil {
-					panic(x)
+					panic(encoderError(j, x))
 				}
 				os.Remove(tmp)
 				status("Decodare pe CPU…")
-				run(ctx, dir, a...)
+				func() {
+					defer func() {
+						if y := recover(); y != nil {
+							panic(encoderError(j, y))
+						}
+					}()
+					run(ctx, dir, a...)
+				}()
 			}
 		}()
 		run(ctx, dir, append(hw, a...)...)
@@ -506,10 +568,31 @@ func api(q Request) any {
 	case "stop":
 		lock.Lock()
 		defer lock.Unlock()
+		if active != nil {
+			suspend(active, false)
+		}
 		if stop != nil {
 			stop()
 		}
 		return true
+	case "pause", "resume":
+		lock.Lock()
+		defer lock.Unlock()
+		return active != nil && suspend(active, q.Action == "pause") == nil
+	case "sync":
+		lock.Lock()
+		if stop != nil {
+			lock.Unlock()
+			panic("O operație este în curs")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		stop = cancel
+		lock.Unlock()
+		defer func() { cancel(); lock.Lock(); stop = nil; lock.Unlock() }()
+		dir, e := os.MkdirTemp("", "rohd")
+		check(e)
+		defer os.RemoveAll(dir)
+		return syncSubtitle(ctx, q.J, readSRT(ctx, dir, q.J))
 	case "preview", "encode", "benchmark":
 		lock.Lock()
 		if stop != nil {
@@ -558,4 +641,65 @@ func colourInfo(transfer, primaries string, dv, compat int, info string) (hdr, l
 		label = info + " · HDR10"
 	}
 	return hdr, label
+}
+
+// readSRT returns the chosen subtitle (external file or film track) as clean
+// UTF-8 SRT: Romanian comma-below letters, no formatting tags.
+func readSRT(ctx context.Context, dir string, j Job) string {
+	args := []string{}
+	if strings.HasPrefix(j.Sub, "#") {
+		args = []string{"-i", j.Path, "-map", "0:" + j.Sub[1:]}
+	} else {
+		b, e := os.ReadFile(j.Sub)
+		check(e)
+		s := decode(b, j.Encoding)
+		assert(!strings.ContainsAny(s, "\x00�"), "Verifică formatul textului. Salvează subtitrarea în UTF-8.")
+		src := "source" + filepath.Ext(j.Sub)
+		check(os.WriteFile(filepath.Join(dir, src), []byte(s), 0600))
+		args = []string{"-i", src}
+	}
+	run(ctx, dir, append(args, "-y", "-c:s", "srt", "raw.srt")...)
+	b, e := os.ReadFile(filepath.Join(dir, "raw.srt"))
+	check(e)
+	s := strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț").Replace(string(b))
+	return regexp.MustCompile(`<[^>]+>|\{[^}]*\}`).ReplaceAllString(s, "")
+}
+
+// blockReason: why this film cannot be exported with these settings.
+// Dolby Vision 5 has no HDR10 layer: only the copy (separate track) mode keeps it right.
+func blockReason(j Job) string {
+	if j.Block != "" {
+		return j.Block
+	}
+	if j.HDR == "dv5" && !(j.SoftSub && remuxable(j)) {
+		return "Dolby Vision profil 5 · merge doar cu subtitrarea pe pistă separată (Setări › Subtitrare)"
+	}
+	return ""
+}
+
+// encoderError turns an FFmpeg failure into advice when the cause is known.
+func encoderError(j Job, x any) any {
+	if j.Codec == "av1" && j.Preset != "cpu" && strings.Contains(fmt.Sprint(x), "nvenc") {
+		return "Placa video nu poate encoda AV1 (e nevoie de NVIDIA RTX 40 sau mai nouă). Alege H.265 în Setări › Video."
+	}
+	return x
+}
+
+// rescan reads the film again and keeps what the user chose or typed.
+func rescan(old Job) Job {
+	j := scan(old.Path)
+	if j.Block == "Fișier imposibil de analizat" {
+		return old
+	}
+	for k, v := range old.Tracks {
+		if !strings.HasPrefix(k, "#") {
+			j.Tracks[k] = v
+		}
+	}
+	if old.Sub != "" {
+		j.Sub = old.Sub
+	}
+	j.Name, j.Year, j.Title, j.Desc, j.Genre, j.Poster = first(old.Name, j.Name), first(old.Year, j.Year), old.Title, old.Desc, old.Genre, old.Poster
+	j.Encoding, j.Offset, j.Stretch, j.Synced = old.Encoding, old.Offset, old.Stretch, old.Synced
+	return j
 }
