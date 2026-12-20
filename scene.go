@@ -85,6 +85,7 @@ type screen struct {
 	Update, Offset                                        string
 	Codec, DoneCount                                      int
 	Shutdown, SubHigh, SubYellow, SubBox, Tidy, Dialog    bool
+	ToSDR, Surround                                       bool
 	SizeCap                                               int
 	OutDir, Estimate, Audio                               string
 	Rows                                                  []row
@@ -298,6 +299,13 @@ func layout(s screen) []tile {
 			kind = 3
 		}
 		button(77, x0+cw-160, y+42, 144, 32, "Lângă film", "", kind)
+		y += 108
+		label(x0, y, 400, "Filme HDR și Dolby Vision")
+		card(x0, y+26, cw, 92, surface)
+		segment([]int{88, 89}, []string{"Păstrează HDR · H.265 10-bit", "Convertește în SDR · merge pe orice ecran"}, b2i(s.ToSDR), x0+16, y+42, cw-24, 36)
+		text(x0+16, y+84, cw-32, 22, 12, subtle, 0, []string{
+			"Doar la filmele HDR: culori și luminozitate ca în original, pentru televizoare și monitoare HDR.",
+			"Doar la filmele HDR: conversie corectă a culorilor pentru ecrane obișnuite (encodare ceva mai lentă)."}[b2i(s.ToSDR)])
 	case 3:
 		y := 92
 		label(x0, y, 400, "Subtitrare")
@@ -313,6 +321,8 @@ func layout(s screen) []tile {
 		toggle(78, x0, y, cw, "Corectare automată a subtitrării", "Replici în ordine, fără suprapuneri, destul timp pe ecran ca să le poți citi", s.Tidy)
 		y += 76
 		toggle(79, x0, y, cw, "Dialog clar", "La filmele 5.1 vocile sunt aduse în față, exploziile mai încet, volum egal", s.Dialog)
+		y += 76
+		toggle(90, x0, y, cw, "Păstrează sunetul surround original", "Doar la filmele 5.1, 7.1 sau Atmos: a doua pistă, lângă cea stereo (E-AC-3 Atmos copiat întocmai)", s.Surround)
 		y += 76
 		text(x0, y, cw, 22, 12, subtle, 0, "Piesa audio se alege la fiecare film în Detalii. Sunetul AAC stereo se copiază fără pierderi când nu e nevoie de Dialog clar.")
 	case 4:

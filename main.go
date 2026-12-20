@@ -43,6 +43,10 @@ type Job struct {
 	SubHigh, SubYellow   bool              // subtitle style: higher position, yellow text
 	SubBox               bool              // subtitle on a translucent box
 	AudioRates           map[int]int       // audio bitrate per stream, kbit/s
+	HDR                  string            // source: "pq" (HDR10 / Dolby Vision base), "hlg", "wide" (BT.2020 SDR), "" SDR
+	ToSDR                bool              // convert HDR to SDR instead of keeping it
+	Surround             bool              // add the original 5.1/Atmos track next to the stereo one
+	AudioCodec           string            // codec of the chosen audio track
 }
 type Request struct {
 	Action, Key string
@@ -99,7 +103,11 @@ func scan(path string) (j Job) {
 				BPS             string `json:"BPS"`
 				BPSEng          string `json:"BPS-eng"`
 			}
-			Disposition struct{ Forced, Attached_pic, Default, Comment int }
+			Disposition    struct{ Forced, Attached_pic, Default, Comment int }
+			Side_data_list []struct {
+				Side_data_type                            string
+				Dv_profile, Dv_bl_signal_compatibility_id int
+			}
 		}
 	}
 	check(json.Unmarshal(b, &p))
@@ -137,7 +145,7 @@ func scan(path string) (j Job) {
 			// First track, unless a later one is marked default (and is no commentary).
 			if j.Audio < 0 || !defaultAudio && s.Disposition.Default == 1 && s.Disposition.Comment == 0 {
 				defaultAudio = s.Disposition.Default == 1
-				j.Audio, j.AudioChannels, j.AudioKbps = s.Index, s.Channels, rate
+				j.Audio, j.AudioChannels, j.AudioKbps, j.AudioCodec = s.Index, s.Channels, rate, s.Codec_name
 				j.CopyAudio = s.Codec_name == "aac" && s.Channels == 2
 			}
 		}
@@ -147,8 +155,19 @@ func scan(path string) (j Job) {
 		if s.Codec_type == "video" && s.Disposition.Attached_pic == 0 && j.Info == "" {
 			j.Width, j.Height = s.Width, s.Height
 			j.Info = fmt.Sprintf("%d × %d · %s", s.Width, s.Height, s.Codec_name)
-			if s.Color_transfer == "smpte2084" || s.Color_transfer == "arib-std-b67" || s.Color_primaries == "bt2020" || strings.Contains(strings.ToLower(string(b)), "dovi") || strings.HasPrefix(s.Codec_tag_string, "dv") {
-				j.Block = "HDR / Dolby Vision · export protejat, indisponibil"
+			dv, compat := 0, -1
+			for _, d := range s.Side_data_list {
+				if strings.Contains(strings.ToLower(d.Side_data_type), "dovi") {
+					dv, compat = d.Dv_profile, d.Dv_bl_signal_compatibility_id
+				}
+			}
+			if dv == 0 && (strings.HasPrefix(s.Codec_tag_string, "dv") || s.Codec_name == "dvhe") {
+				dv = 5 // Dolby Vision without a configuration record: assume no HDR10 base
+			}
+			j.HDR, j.Info = colourInfo(s.Color_transfer, s.Color_primaries, dv, compat, j.Info)
+			if j.HDR == "dv5" {
+				j.HDR = ""
+				j.Block = "Dolby Vision profil 5 · fără strat HDR10, culorile nu pot fi redate corect"
 			}
 		}
 		if s.Codec_type != "subtitle" {
@@ -368,8 +387,10 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	}
 	starts, _ := cueTimes(s)
 	assert(len(starts) > 0, "Subtitrare goală")
-	vf := renderStyled(dir, s, j)
-	vf = scaleFilter(j.Width, j.Height) + vf
+	if preview {
+		j.ToSDR = true // the preview frame is a JPEG: always SDR
+	}
+	vf := scaleFilter(j.Width, j.Height) + colourFilter(j) + renderStyled(dir, s, j)
 	a := []string{"-i", j.Path}
 	poster := ""
 	if !preview && sample == "" && j.Poster != "" {
@@ -506,4 +527,35 @@ func api(q Request) any {
 		return process(ctx, q.J, q.Action == "preview")
 	}
 	panic("Cerere invalidă")
+}
+
+// colourInfo classifies the picture: Dolby Vision 8.1 and 7 carry an HDR10
+// base layer, 8.4 an HLG one, 8.2 an SDR one; profile 5 has none.
+func colourInfo(transfer, primaries string, dv, compat int, info string) (hdr, label string) {
+	switch {
+	case dv == 5 || dv > 0 && compat == 0:
+		return "dv5", info + " · Dolby Vision 5"
+	case dv > 0 && compat == 4, transfer == "arib-std-b67":
+		hdr = "hlg"
+	case dv > 0 && compat == 2:
+		return "", info + " · Dolby Vision (SDR)"
+	case dv > 0, transfer == "smpte2084":
+		hdr = "pq"
+	case primaries == "bt2020":
+		return "wide", info + " · BT.2020"
+	default:
+		return "", info
+	}
+	switch {
+	case dv > 0:
+		label = info + " · Dolby Vision → HDR10"
+		if hdr == "hlg" {
+			label = info + " · Dolby Vision → HLG"
+		}
+	case hdr == "hlg":
+		label = info + " · HDR HLG"
+	default:
+		label = info + " · HDR10"
+	}
+	return hdr, label
 }

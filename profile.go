@@ -23,10 +23,37 @@ func scaleFilter(width, height int) string {
 	return "scale=w=1920:h=1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,"
 }
 
+// keepHDR: the export stays HDR (HEVC 10-bit with the source's colour tags).
+func keepHDR(j Job) bool { return (j.HDR == "pq" || j.HDR == "hlg") && !j.ToSDR }
+
+// colourFilter goes after scaling, before the subtitle. HDR kept: 10-bit
+// planes for the subtitle. HDR to SDR: tone mapping
+// with zimg (Hable, like the HandBrake and mpv defaults). BT.2020 SDR: gamut to BT.709.
+func colourFilter(j Job) string {
+	switch {
+	case j.HDR == "pq" || j.HDR == "hlg":
+		if keepHDR(j) {
+			return "format=yuv420p10le,"
+		}
+		tin := "smpte2084"
+		if j.HDR == "hlg" {
+			tin = "arib-std-b67"
+		}
+		return "zscale=tin=" + tin + ":min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,"
+	case j.HDR == "wide":
+		return "zscale=tin=bt709:min=bt2020nc:pin=bt2020:rin=tv:t=bt709:m=bt709:p=bt709:r=tv,format=yuv420p,"
+	}
+	return ""
+}
+
 // sizePresets: target sizes offered in Settings, in MB (4 GB fits FAT32 sticks).
 var sizePresets = []int{0, 3900, 1950, 975}
 
-// audioPlan returns the audio map, codec options and the audio bitrate.
+// audioPlan returns the audio maps, codec options and the total audio bitrate.
+// The first track is stereo (plays everywhere); with Surround, the original
+// 5.1/7.1/Atmos track follows: E-AC-3 (Atmos included), AC-3 and AAC are
+// copied untouched, TrueHD, DTS, FLAC and PCM (not playable from MP4 on most
+// devices) become E-AC-3 5.1 at 640 kbit/s.
 func audioPlan(j Job) (args []string, kbps int) {
 	if j.AudioTracks == nil { // queue saved by 0.12 or older
 		args = []string{"-map", "0:a:0?"}
@@ -39,14 +66,30 @@ func audioPlan(j Job) (args []string, kbps int) {
 	case j.Dialog && j.AudioChannels > 2:
 		// Centre channel (dialogue) in front, effects lower, then even loudness.
 		args = append(args, "-filter:a:0", "aformat=channel_layouts=5.1,pan=stereo|FL=FC+0.30*FL+0.30*BL|FR=FC+0.30*FR+0.30*BR,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
-			"-c:a", "aac", "-b:a", "192k")
+			"-c:a:0", "aac", "-b:a:0", "192k")
 		kbps = 192
 	case j.CopyAudio:
-		args = append(args, "-c:a", "copy")
+		args = append(args, "-c:a:0", "copy")
 		kbps = max(j.AudioKbps, 128)
 	default:
-		args = append(args, "-c:a", "aac", "-b:a", "160k", "-ac", "2")
+		args = append(args, "-c:a:0", "aac", "-b:a:0", "160k", "-ac:a:0", "2")
 		kbps = 160
+	}
+	if j.Surround && j.AudioChannels > 2 && j.AudioTracks != nil {
+		args = append(args, "-map", fmt.Sprintf("0:%d", j.Audio))
+		title := "Surround 5.1"
+		switch j.AudioCodec {
+		case "eac3", "ac3", "aac":
+			args = append(args, "-c:a:1", "copy")
+			kbps += max(j.AudioKbps, 384)
+			if j.AudioChannels >= 8 {
+				title = "Surround 7.1"
+			}
+		default:
+			args = append(args, "-c:a:1", "eac3", "-b:a:1", "640k", "-ac:a:1", "6")
+			kbps += 640
+		}
+		args = append(args, "-disposition:a:0", "default", "-disposition:a:1", "0", "-metadata:s:a:0", "title=Stereo", "-metadata:s:a:1", "title="+title)
 	}
 	return args, kbps
 }
@@ -79,7 +122,7 @@ func estimateMB(j Job) int {
 }
 
 func profileArgs(j Job) []string {
-	hevc := j.Codec == "hevc"
+	hevc := j.Codec == "hevc" || keepHDR(j) // 10-bit HDR needs HEVC
 	target, ceiling := videoRate(j)
 	k := func(v int) string { return fmt.Sprintf("%dk", v) }
 	var a []string
@@ -100,6 +143,9 @@ func profileArgs(j Job) []string {
 		if hevc {
 			a = append(a, "-x265-params", "log-level=error")
 		}
+		if keepHDR(j) {
+			a = append(a, "-profile:v:0", "main10")
+		}
 	} else {
 		p := "p3"
 		if j.Preset == "fast" || j.Preset == "turbo" {
@@ -110,6 +156,9 @@ func profileArgs(j Job) []string {
 			enc, cq = "hevc_nvenc", "24"
 		}
 		a = []string{"-c:v:0", enc, "-preset", p, "-rc", "vbr", "-rc-lookahead", "0"}
+		if keepHDR(j) {
+			a = append(a, "-profile:v:0", "main10")
+		}
 		if target > 0 {
 			a = append(a, "-b:v:0", k(target), "-maxrate", k(target*3/2), "-bufsize", k(target*2), "-multipass", "qres")
 		} else {
@@ -126,7 +175,23 @@ func profileArgs(j Job) []string {
 			a = append(a, "-tune", "hq", "-spatial-aq", "1", "-aq-strength", "8")
 		}
 	}
-	a = append(a, "-pix_fmt:v:0", "yuv420p", "-max_muxing_queue_size", "4096")
+	switch {
+	case keepHDR(j):
+		// Mastering display and light level metadata travel with the frames.
+		pix, trc := "yuv420p10le", "smpte2084"
+		if j.Preset != "cpu" {
+			pix = "p010le"
+		}
+		if j.HDR == "hlg" {
+			trc = "arib-std-b67"
+		}
+		a = append(a, "-pix_fmt:v:0", pix, "-color_primaries:v:0", "bt2020", "-color_trc:v:0", trc, "-colorspace:v:0", "bt2020nc", "-color_range:v:0", "tv")
+	case j.HDR != "":
+		a = append(a, "-pix_fmt:v:0", "yuv420p", "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709")
+	default:
+		a = append(a, "-pix_fmt:v:0", "yuv420p")
+	}
+	a = append(a, "-max_muxing_queue_size", "4096")
 	if hevc {
 		a = append(a, "-tag:v:0", "hvc1") // plays in Windows, Apple and most TVs
 	}

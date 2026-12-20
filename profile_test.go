@@ -11,7 +11,7 @@ import (
 func TestTurbo(t *testing.T) {
 	for _, copyAudio := range []bool{false, true} {
 		args := strings.Join(profileArgs(Job{Preset: "turbo", CopyAudio: copyAudio}), " ")
-		if strings.Contains(args, "faststart") || !strings.Contains(args, "-preset p1") || strings.Contains(args, "-c:a copy") != copyAudio {
+		if strings.Contains(args, "faststart") || !strings.Contains(args, "-preset p1") || strings.Contains(args, "-c:a:0 copy") != copyAudio {
 			t.Fatal(args)
 		}
 	}

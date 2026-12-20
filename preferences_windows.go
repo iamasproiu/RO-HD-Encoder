@@ -28,6 +28,7 @@ type exportOptions struct {
 	OutDir                     string
 	Tidy, Dialog               bool
 	SubHigh, SubYellow, SubBox bool
+	HDRToSDR, NoSurround       bool // 0.14: defaults keep HDR and add the surround track
 }
 
 var opts = exportOptions{Tidy: true, Dialog: true}
@@ -40,6 +41,7 @@ func applyOptions(j *Job) {
 	j.SizeCap = sizePresets[opts.SizeCap]
 	j.OutDir, j.Tidy, j.Dialog = opts.OutDir, opts.Tidy, opts.Dialog
 	j.SubHigh, j.SubYellow, j.SubBox = opts.SubHigh, opts.SubYellow, opts.SubBox
+	j.ToSDR, j.Surround = opts.HDRToSDR, !opts.NoSurround
 }
 
 func prefsFile() string { return filepath.Join(filepath.Dir(vault), "settings.json") }

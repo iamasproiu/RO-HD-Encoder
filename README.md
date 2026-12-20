@@ -18,6 +18,13 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## În lucru (după 0.13.0)
+
+- Filmele HDR10, HLG și Dolby Vision 8.1/8.4 nu mai sunt blocate. Implicit HDR-ul se păstrează: H.265 pe 10 biți cu etichetele de culoare ale sursei, iar subtitrarea e ținută la luminozitatea albului de referință (203 niți), ca să nu orbească pe televizor. Opțional, în Export video: conversie corectă în SDR (tone mapping Hable), pentru ecrane obișnuite.
+- Dolby Vision: metadatele dinamice se pierd la reencodare; rămâne stratul HDR10 sau HLG. Profilul 5 (fără strat HDR10) rămâne blocat, pentru că ar ieși cu culori greșite.
+- Sunet surround original: la filmele 5.1, 7.1 sau Atmos se adaugă a doua pistă lângă cea stereo. E-AC-3 (inclusiv Atmos), AC-3 și AAC se copiază întocmai; TrueHD, DTS, FLAC și PCM devin E-AC-3 5.1 la 640 kbit/s (obiectele Atmos din TrueHD se pierd).
+- Previzualizarea filmelor HDR e mereu în SDR.
+
 ## 0.13.0
 
 - Fișierul exportat nu mai iese mai mare decât originalul: bitrate-ul video e plafonat la cel al sursei. Cauza era modul de calitate constantă fără plafon, care umfla filmele WEB-DL deja eficiente.

@@ -58,10 +58,15 @@ type subStyle struct {
 	Width, Height     int
 	Turbo             bool
 	High, Yellow, Box bool
+	HDR               string // "pq" or "hlg" when the export stays HDR
 }
 
 func renderStyled(dir, s string, j Job) string {
-	return renderSub(dir, s, subStyle{j.Size, j.Width, j.Height, j.Preset == "turbo", j.SubHigh, j.SubYellow, j.SubBox})
+	hdr := ""
+	if keepHDR(j) {
+		hdr = j.HDR
+	}
+	return renderSub(dir, s, subStyle{j.Size, j.Width, j.Height, j.Preset == "turbo", j.SubHigh, j.SubYellow, j.SubBox, hdr})
 }
 func renderFilter(dir, s, size string, width, height int, turbo bool) string {
 	return renderSub(dir, s, subStyle{Size: size, Width: width, Height: height, Turbo: turbo})
@@ -88,6 +93,14 @@ func renderSub(dir, s string, st subStyle) string {
 	primary, outlineColour, border, outline := "&H00FFFFFF", "&H70000000", 1, "1.15"
 	if st.Yellow {
 		primary = "&H0000E6FF"
+	}
+	switch st.HDR {
+	// Full white in HDR would be up to 10 000 nits. Keep the text at the
+	// reference white of BT.2408 (203 nits): PQ signal 0.58, HLG 0.75.
+	case "pq":
+		primary = map[bool]string{false: "&H00949494", true: "&H00008594"}[st.Yellow]
+	case "hlg":
+		primary = map[bool]string{false: "&H00BFBFBF", true: "&H0000ACBF"}[st.Yellow]
 	}
 	if st.Box {
 		// Opaque box (BorderStyle 3): the outline colour is the box, padding 9.
