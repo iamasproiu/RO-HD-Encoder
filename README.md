@@ -1,6 +1,6 @@
 # RO HD Encoder
 
-Windows x64. Instalarea se face pentru utilizatorul curent în LocalAppData/Programs/RO HD Encoder. Închide aplicația înainte de actualizare. Repornește installerul pentru înlocuirea versiunii. Cheia TMDB rămâne în profilul Windows, protejată prin DPAPI. Fără cheie, butonul Caută detalii trimite titlul și anul la Wikipedia RO. Verifică rezultatul înainte de export.
+Windows x64. Instalarea se face pentru utilizatorul curent în LocalAppData/Programs/RO HD Encoder. Închide aplicația înainte de actualizare. Repornește installerul pentru înlocuirea versiunii. Installerul publicat include o cheie TMDB, adăugată la compilare din secretul de repository TMDB_API_KEY (nu este în cod). Poți folosi și cheia ta în Setări; ea rămâne în profilul Windows, protejată prin DPAPI. Fără nicio cheie, căutarea trimite titlul și anul la Wikipedia RO. Verifică rezultatul înainte de export.
 
 Preseturile folosesc NVENC P3 și P1, CQ 22, H.264, audio AAC și subtitrare imprimată. CPU folosește x264 veryfast.
 
@@ -17,6 +17,10 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
     go build -ldflags "-s -w" -o ROHD-Encoder-Setup.exe ./setup
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
+
+## În lucru
+
+Interfață nouă în stil Windows 11: panou de navigare (Filme, Setări), iconițe Segoe Fluent, carduri de setări cu comutatoare, listă de export cu stări colorate și panou cu filmul selectat. Durata fiecărui film apare în listă și la detalii. Căutarea automată a detaliilor este pornită implicit și folosește cheia TMDB inclusă.
 
 ## 0.10.0
 

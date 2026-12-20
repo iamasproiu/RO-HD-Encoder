@@ -62,6 +62,14 @@ func ctrl(id int, cl, s string, style H, x, y, width, height int) H {
 		ui[id] = h
 	}
 	msg(h, 0x30, font, 1)
+	// Dark scroll bars and drop-down lists (Windows 10 1809 and later).
+	theme := "DarkMode_Explorer"
+	if cl == "COMBOBOX" {
+		theme = "DarkMode_CFD"
+	}
+	tp := str(theme)
+	call(syscall.NewLazyDLL("uxtheme.dll"), "SetWindowTheme", h, ptr(tp), 0)
+	runtime.KeepAlive(tp)
 	return h
 }
 func edit(id int, x, y, width, height int, extra H) {
@@ -258,7 +266,7 @@ func importFiles(paths []string) {
 				continue
 			}
 			j := &item{Job: scan(p)}
-			if (key != "" || autoWiki) && j.Year != "" && j.Block == "" {
+			if autoWiki && j.Year != "" && j.Block == "" {
 				meta(j, key)
 			}
 			for _, s := range paths {
@@ -518,6 +526,20 @@ func uiFace(display bool) string {
 		want = "Segoe UI Variable Display"
 	}
 	f := "Segoe UI"
+	if hasFace(want) {
+		f = want
+	}
+	faces[display] = f
+	return f
+}
+
+var installed = map[string]bool{}
+
+// hasFace reports whether GDI really has this font (it substitutes silently).
+func hasFace(want string) bool {
+	if v, ok := installed[want]; ok {
+		return v
+	}
 	p := str(want)
 	probe := call(g, "CreateFontW", ^H(15), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
 	runtime.KeepAlive(p)
@@ -528,15 +550,24 @@ func uiFace(display bool) string {
 	call(g, "SelectObject", dc, prev)
 	w("ReleaseDC", 0, dc)
 	call(g, "DeleteObject", probe)
-	if syscall.UTF16ToString(buf) == want {
-		f = want
+	installed[want] = syscall.UTF16ToString(buf) == want
+	return installed[want]
+}
+
+// iconFont: Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets on Windows 10.
+func iconFont(size H) H {
+	face := "Segoe MDL2 Assets"
+	if hasFace("Segoe Fluent Icons") {
+		face = "Segoe Fluent Icons"
 	}
-	faces[display] = f
-	return f
+	p := str(face)
+	v := call(g, "CreateFontW", ^(size - 1), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
+	runtime.KeepAlive(p)
+	return v
 }
 func makefont(size, weight H) H {
 	p := str(uiFace(size >= H(px(20))))
-	v := call(g, "CreateFontW", 0-size, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
+	v := call(g, "CreateFontW", ^(size - 1), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
 	runtime.KeepAlive(p)
 	return v
 }
@@ -586,7 +617,7 @@ func proc(h, m, a, b H) H {
 		}
 		return 0
 	case 0x138, 0x133, 0x134:
-		call(g, "SetTextColor", a, rgb(0xe4ebfc))
+		call(g, "SetTextColor", a, rgb(white))
 		if m == 0x138 {
 			call(g, "SetBkColor", a, rgb(bg))
 			return back
@@ -684,8 +715,8 @@ func main() {
 	logo = w("LoadImageW", inst, 1, 1, 0, 0, 0x40)
 	back = brush(bg)
 	panel = brush(field)
-	font = makefont(H(px(16)), 400)
-	win = create(register("ROHDEncoderMain", proc), "RO HD Encoder   •   "+version, 0, px(950), px(630))
+	font = makefont(H(px(15)), 400)
+	win = create(register("ROHDEncoderMain", proc), "RO HD Encoder   •   "+version, 0, px(winW), px(winH))
 	if win == 0 {
 		alert("Fereastra nu a putut fi creată.")
 		return

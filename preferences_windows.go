@@ -8,11 +8,14 @@ import (
 	"time"
 )
 
-var autoWiki, testingSpeed bool
+// autoWiki: look up film details (TMDB, else Wikipedia RO) when films are added.
+var autoWiki = true
+var testingSpeed bool
 
 type preferences struct {
 	Preset, Size  int
 	Require, Wiki bool
+	Auto          *bool // since 0.11: automatic lookup, on unless turned off
 }
 
 func prefsFile() string { return filepath.Join(filepath.Dir(vault), "settings.json") }
@@ -30,10 +33,13 @@ func loadPreferences() {
 	if p.Require {
 		msg(ui[19], 0xf1, 1, 0)
 	}
-	autoWiki = p.Wiki
+	if p.Auto != nil {
+		autoWiki = *p.Auto
+	}
 }
 func savePreferences() bool {
-	b, _ := json.Marshal(preferences{choice(17), choice(18), msg(ui[19], 0xf0, 0, 0) == 1, autoWiki})
+	auto := autoWiki
+	b, _ := json.Marshal(preferences{choice(17), choice(18), msg(ui[19], 0xf0, 0, 0) == 1, autoWiki, &auto})
 	if vault == "" || os.MkdirAll(filepath.Dir(vault), 0700) != nil || os.WriteFile(prefsFile(), b, 0600) != nil {
 		alert("Nu am putut salva preferințele.")
 		return false

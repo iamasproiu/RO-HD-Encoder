@@ -2,37 +2,91 @@ package main
 
 import "fmt"
 
+// Design tokens. Dark Windows 11 surfaces with the gold of the RO HD logo as
+// the single accent.
 const (
-	bg      = 0x101012
-	surface = 0x1b1b1f
-	line    = 0x313136
-	gold    = 0xffce73
-	white   = 0xf5f5f7
-	subtle  = 0xaaaab4
-	field   = 0x27272c
+	bg       = 0x121214 // content background
+	rail     = 0x0b0b0d // navigation pane
+	surface  = 0x1b1b1f // cards
+	raised   = 0x232328 // hover, controls
+	pressed  = 0x2c2c32 // selected control
+	line     = 0x2e2e34 // dividers, card borders
+	stroke   = 0x3a3a41 // control borders
+	gold     = 0xf5c158 // accent
+	goldHi   = 0xffd47e // accent hover
+	goldInk  = 0x1d1606 // text on accent
+	goldTint = 0x2a2416 // selected row
+	white    = 0xf4f4f6 // primary text
+	subtle   = 0xa4a4ae // secondary text
+	faint    = 0x6e6e78 // disabled, captions
+	green    = 0x6fdc9f
+	greenBg  = 0x15291f
+	amber    = 0xf3b14b
+	amberBg  = 0x2d2413
+	red      = 0xff8a80
+	field    = 0x1f1f24 // text boxes
+)
+
+// Window size at 100 % scale; Windows scales it for 125 %, 150 %, 200 %.
+const (
+	winW    = 1120
+	winH    = 680
+	perPage = 6
+	navW    = 232
+)
+
+// Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10) glyphs.
+const (
+	icAdd      = "\ue710"
+	icSettings = "\ue713"
+	icPlay     = "\ue768"
+	icStop     = "\ue71a"
+	icDelete   = "\ue74d"
+	icFilm     = "\ue8b2"
+	icInfo     = "\ue946"
+	icSearch   = "\ue721"
+	icCaption  = "\ue7f0"
+	icSpeed    = "\uec4a"
+	icSync     = "\ue895"
+	icBack     = "\ue72b"
+	icPrev     = "\ue76b"
+	icNext     = "\ue76c"
+	icCheck    = "\ue73e"
+	icView     = "\ue890"
+	icFont     = "\ue8d2"
+	icClock    = "\ue823"
+	icVideo    = "\ue714"
+	icFolder   = "\ue8b7"
+	icDown     = "\ue70d"
+	icClose    = "\ue711"
 )
 
 type tile struct {
-	X, Y, W, H, R, Color, Size, Align, ID int
-	Text                                  string
+	X, Y, W, H, R, Color, Size, Align, ID, Weight int
+	Icon                                          bool
+	Text                                          string
 }
 type row struct {
 	Index                    int
 	Name, Source, Sub, State string
 	Selected, Ready, Done    bool
+	Runtime                  string
 }
 type screen struct {
 	Clock                                                 clockView
 	Wiki, KeySaved, HasSeed, Builtin                      bool
 	SelectedName, SelectedInfo, Track, Output, Block      string
+	Runtime, Video                                        string
 	Missing                                               int
 	Embedded, Done                                        bool
 	Page, Focus, Hover, Count, First, Ready, Preset, Size int
 	Busy, Running, Require, HasSub                        bool
-	Status, Info, Source, Font                            string
+	Status, Info, Source, Font, Version                   string
 	Rows                                                  []row
 	Percent                                               int
 }
+
+var presetNames = []string{"Echilibrat · NVENC P3", "Rapid · NVENC P1", "Procesor · x264", "Turbo · NVENC P1"}
 
 func layout(s screen) []tile {
 	a := []tile{}
@@ -40,244 +94,415 @@ func layout(s screen) []tile {
 	text := func(x, y, w, h, n, c, align int, v string) {
 		a = append(a, tile{X: x, Y: y, W: w, H: h, Size: n, Color: c, Align: align, Text: v})
 	}
-	left := func(x, y, w, n, c int, v string) { text(x, y, w, n+10, n, c, 0, v) }
-	button := func(id, x, y, w, h int, v string, primary bool) {
-		c, t := 0x2b2b30, white
-		if primary {
-			c, t = gold, 0x231909
+	bold := func(x, y, w, h, n, c, align int, v string) {
+		text(x, y, w, h, n, c, align, v)
+		a[len(a)-1].Weight = 600
+	}
+	icon := func(x, y, w, h, n, c int, glyph string) {
+		a = append(a, tile{X: x, Y: y, W: w, H: h, Size: n, Color: c, Align: 1, Icon: true, Text: glyph})
+	}
+	label := func(x, y, w int, v string) { text(x, y, w, 20, 13, subtle, 0, v) }
+	// card: 1 px border drawn as an outer box.
+	card := func(x, y, w, h, c int) {
+		box(x, y, w, h, 8, line)
+		box(x+1, y+1, w-2, h-2, 7, c)
+	}
+	dot := func(x, y, c int) { box(x, y, 8, 8, 4, c) }
+	// kind: 0 standard, 1 accent, 2 subtle (no fill until hover), 3 selected segment
+	button := func(id, x, y, w, h int, v, glyph string, kind int) {
+		fill, ink, border := raised, white, stroke
+		switch kind {
+		case 1:
+			fill, ink, border = gold, goldInk, gold
+		case 2:
+			fill, border = bg, bg
+		case 3:
+			fill, ink, border = goldTint, gold, gold
 		}
 		if s.Busy && id != 30 {
 			id = 0
 		}
 		if id == 0 {
-			c, t = 0x242428, 0x8c8c95
+			fill, ink, border = 0x1a1a1d, faint, 0x232327
+			if kind == 2 {
+				fill, border = bg, bg
+			}
 		} else if s.Hover == id || s.Focus == id {
-			if primary {
-				c = 0xffdf9f
-			} else {
-				c = 0x44444b
+			switch kind {
+			case 1:
+				fill, border = goldHi, goldHi
+			case 3:
+				fill = 0x332c1a
+			default:
+				fill, border = pressed, stroke
 			}
 		}
-		box(x, y, w, h, 12, c)
+		if s.Focus == id && id != 0 {
+			box(x-2, y-2, w+4, h+4, 8, white)
+			box(x-1, y-1, w+2, h+2, 7, bg)
+		}
+		box(x, y, w, h, 6, border)
+		box(x+1, y+1, w-2, h-2, 5, fill)
 		a[len(a)-1].ID = id
-		text(x, y, w, h, 15, t, 1, v)
+		if glyph == "" {
+			bold(x, y, w, h, 14, ink, 1, v)
+			return
+		}
+		if v == "" {
+			text(x, y, w, h, 14, ink, 1, " ")
+			icon(x, y, w, h, 16, ink, glyph)
+			return
+		}
+		// icon + label, centred together
+		tw := len([]rune(v))*7 + 26
+		x0 := x + max(12, (w-tw)/2)
+		bold(x0+26, y, w-(x0-x)-26, h, 14, ink, 0, v)
+		icon(x0, y, 18, h, 16, ink, glyph)
 	}
-	box(0, 0, 950, 630, 0, bg)
-	box(28, 11, 56, 56, -1, 0)
-	left(98, 22, 300, 23, white, "RO HD Encoder")
-	box(30, 78, 890, 1, 0, line)
-	if s.Page == 0 {
-		if s.Count > 0 && s.HasSub && !s.Busy {
-			button(59, 550, 20, 238, 38, "Test viteză NVENC", false)
+	toggle := func(id, x, y, w int, title, hint string, on bool) {
+		c := surface
+		if s.Hover == id || s.Focus == id {
+			c = raised
 		}
-		button(40, 804, 20, 116, 38, "Setări", false)
-		if s.Count == 0 {
-			box(30, 108, 890, 408, 24, line)
-			box(31, 109, 888, 406, 23, surface)
-			box(441, 177, 68, 68, 22, 0x392f21)
-			text(441, 177, 68, 68, 30, gold, 1, "▶")
-			text(80, 264, 790, 42, 30, white, 1, "Adaugă primul film")
-			text(55, 312, 840, 28, 17, subtle, 1, "Trage filmele aici sau alege mai multe fișiere de pe calculator.")
-			button(2, 380, 365, 190, 46, "＋  Alege filme", true)
-			text(80, 431, 790, 24, 14, subtle, 1, "MKV   ·   MP4   ·   MOV   ·   AVI   ·   M4V   ·   TS   ·   WebM")
+		card(x, y, w, 64, c)
+		a[len(a)-1].ID = id
+		text(x+20, y+12, w-120, 22, 14, white, 0, title)
+		text(x+20, y+34, w-120, 18, 12, subtle, 0, hint)
+		tx := x + w - 64
+		if on {
+			box(tx, y+22, 40, 20, 10, gold)
+			box(tx+23, y+25, 14, 14, 7, goldInk)
+			text(tx-60, y+21, 54, 22, 13, subtle, 2, "Activat")
 		} else {
-			left(30, 94, 226, 21, white, fmt.Sprintf("Filme  ·  %d", s.Count))
-			if s.Count > 5 {
-				button(44, 196, 93, 36, 34, "‹", false)
-				text(232, 93, 70, 34, 14, subtle, 1, fmt.Sprintf("%d / %d", s.First/5+1, (s.Count+4)/5))
-				button(45, 302, 93, 36, 34, "›", false)
-			}
-			button(2, 350, 91, 144, 38, "+  Adaugă filme", false)
-			left(520, 94, 350, 21, white, "Filmul selectat")
-			green := 0x88e9bb
-			for i, r := range s.Rows {
-				y := 143 + i*78
-				c := surface
-				if s.Hover == 100+r.Index {
-					c = field
-				}
-				if r.Selected {
-					box(30, y, 464, 71, 14, 0xb38b46)
-					c = 0x29251e
-				}
-				box(31, y+1, 462, 69, 13, c)
-				a[len(a)-1].ID = 100 + r.Index
-				text(39, y+6, 43, 29, 14, subtle, 1, fmt.Sprintf("%02d", r.Index+1))
-				left(85, y+5, 388, 17, white, r.Name)
-				badge := "Subtitrare adăugată"
-				color := green
-				if r.Sub == "Fără subtitrare" {
-					badge = "Fără subtitrare"
-					color = gold
-				}
-				if r.Done {
-					badge = "Subtitrare lipită"
-				}
-				box(86, y+46, 8, 8, 4, color)
-				left(102, y+38, 178, 14, color, badge)
-				stateColor := subtle
-				if r.State == "În curs" {
-					stateColor = gold
-				}
-				text(280, y+35, 195, 30, 14, stateColor, 2, r.State)
-			}
-			box(520, 143, 400, 383, 18, surface)
-			left(542, 156, 354, 20, white, s.SelectedName)
-			left(542, 186, 354, 14, subtle, s.SelectedInfo)
-			box(542, 220, 356, 1, 0, line)
-			badge := "Subtitrare externă"
-			c := green
-			shade := 0x17342d
-			if s.Embedded {
-				badge = "Subtitrare integrată"
-			}
-			if !s.HasSub {
-				badge = "Lipsește subtitrarea"
-				c = gold
-				shade = 0x382e1a
-			}
-			if s.Block != "" {
-				badge = "Sursă incompatibilă"
-				c = gold
-				shade = 0x382e1a
-			}
-			if s.Done {
-				badge = "Subtitrare lipită în MP4"
-			}
-			box(540, 235, 360, 76, 12, shade)
-			box(556, 255, 9, 9, 5, c)
-			left(575, 245, 309, 17, c, badge)
-			left(556, 274, 325, 15, white, s.Track)
-			change := "Adaugă subtitrare"
-			pre := 0
-			if s.HasSub {
-				change = "Schimbă ▾"
-				pre = 6
-			}
-			if s.HasSub && !s.Done {
-				button(4, 540, 323, 110, 36, change, false)
-				button(43, 657, 323, 86, 36, "Scoate", false)
-				button(pre, 750, 323, 150, 36, "Previzualizare", false)
-			} else if s.Done {
-				button(6, 540, 323, 360, 36, "Previzualizare", false)
-			} else {
-				button(4, 540, 323, 360, 36, change, false)
-			}
-			left(542, 374, 350, 14, subtle, "Fișier de ieșire")
-			left(542, 397, 350, 16, white, s.Output)
-			note := s.Info
-			if note == "" {
-				note = "Subtitrarea va fi lipită permanent în imagine."
-			}
-			left(542, 430, 354, 14, subtle, note)
-			button(41, 540, 469, 178, 38, "Detalii film", false)
-			button(3, 728, 469, 172, 38, "Elimină filmul", false)
+			box(tx, y+22, 40, 20, 10, subtle)
+			box(tx+1, y+23, 38, 18, 9, field)
+			box(tx+5, y+27, 10, 10, 5, subtle)
+			text(tx-70, y+21, 64, 22, 13, subtle, 2, "Dezactivat")
 		}
-		box(30, 540, 890, 1, 0, line)
-		if s.Running {
-			box(30, 538, 890*s.Percent/100, 4, 2, gold)
-		}
-		title := fmt.Sprintf("%d din %d pregătite", s.Ready, s.Count)
-		if s.Count == 0 {
-			title = "Profil de export"
-		}
-		if s.Missing > 0 {
-			title = fmt.Sprintf("Cu subtitrare: %d   ·   Metadate de completat: %d", s.Ready+s.Missing, s.Missing)
-		}
-		if s.Busy {
-			title = s.Status
-		}
-		if !s.Running {
-			left(30, 556, 636, 17, white, title)
-			left(30, 583, 630, 14, subtle, []string{"NVENC echilibrat", "NVENC rapid", "CPU x264", "NVENC Turbo P1"}[s.Preset]+"   ·   H.264   ·   AAC   ·   "+fontLabel(s.Font))
-		} else {
+	}
+	chip := func(x, y, w int, v string, c, fill int) {
+		box(x, y, w, 24, 12, fill)
+		dot(x+10, y+8, c)
+		text(x+24, y, w-30, 24, 12, c, 0, v)
+	}
 
-			labels := []string{"Progres", "Timp scurs", "Timp rămas estimat", "Final estimat", "Viteză"}
-			values := []string{fmt.Sprintf("%d%%", s.Percent), s.Clock.Elapsed, s.Clock.Remaining, s.Clock.Finish, s.Clock.FPS}
-			xs := []int{30, 130, 263, 438, 571}
-			ws := []int{94, 125, 170, 126, 126}
-			for i, v := range values {
-				c := white
-				if i == 2 {
-					c = gold
-				}
-				left(xs[i], 550, ws[i], 14, subtle, labels[i])
-				left(xs[i], 576, ws[i], 20, c, v)
-			}
-			button(30, 704, 561, 216, 46, "Oprește", false)
+	// Navigation pane, as in Windows 11 apps.
+	box(0, 0, winW, winH, 0, bg)
+	box(0, 0, navW, winH, 0, rail)
+	box(navW, 0, 1, winH, 0, line)
+	box(20, 20, 40, 40, -1, 0)
+	bold(72, 20, 150, 22, 15, white, 0, "RO HD Encoder")
+	text(72, 42, 150, 18, 12, subtle, 0, "Subtitrări imprimate")
+	nav := func(id, y int, v, glyph string, on bool) {
+		c := rail
+		if on {
+			c = pressed
+		} else if s.Hover == id || s.Focus == id {
+			c = raised
 		}
-		if !s.Running {
-			id := 7
-			if s.Ready+s.Missing == 0 {
-				id = 0
-			}
-			label := "Începe encodarea"
-			if s.Count > 0 && id == 0 {
-				if !s.HasSub && s.Block == "" {
-					id = 4
-					label = "Adaugă subtitrare"
-				} else if !s.Done {
-					label = "Verifică detaliile"
-					id = 41
-				} else {
-					label = "Export finalizat"
-				}
-			}
-			button(id, 704, 561, 216, 46, label, true)
+		box(12, y, navW-24, 40, 6, c)
+		a[len(a)-1].ID = id
+		ink := subtle
+		if on {
+			ink = white
 		}
+		text(56, y, 150, 40, 14, ink, 0, v)
+		icon(26, y, 20, 40, 16, ink, glyph)
+		if on {
+			box(12, y+12, 3, 16, 2, gold)
+		}
+	}
+	if !s.Busy {
+		nav(46, 88, "Filme", icFilm, s.Page != 1)
+		nav(40, 132, "Setări", icSettings, s.Page == 1)
 	} else {
-		button(42, 796, 20, 124, 38, "Gata", true)
-		if s.Page == 1 {
-			left(88, 100, 650, 26, white, "Setări de export")
-			left(88, 164, 600, 16, subtle, "Encodare video")
-			for i, v := range []string{"Echilibrat P3", "Rapid P1", "CPU x264", "Turbo P1"} {
-				button([]int{50, 51, 52, 61}[i], 88+i*195, 200, 187, 44, v, s.Preset == i)
+		nav(0, 88, "Filme", icFilm, s.Page != 1)
+		nav(0, 132, "Setări", icSettings, s.Page == 1)
+	}
+	box(24, winH-112, navW-48, 1, 0, line)
+	button(58, 20, winH-96, navW-40, 36, "Actualizări", icSync, 2)
+	text(24, winH-52, navW-48, 20, 12, faint, 0, "Versiunea "+s.Version)
+	text(24, winH-34, navW-48, 18, 12, faint, 0, "Windows x64")
+
+	x0, cw := navW+32, winW-navW-64 // content column
+	switch s.Page {
+	case 0:
+		films(&a, s, x0, cw, box, text, bold, icon, label, card, button, chip)
+	case 1:
+		bold(x0, 28, 400, 40, 28, white, 0, "Setări")
+		button(42, x0+cw-120, 30, 120, 36, "Gata", icCheck, 1)
+		y := 92
+		label(x0, y, 400, "Encodare video")
+		card(x0, y+26, cw, 92, surface)
+		for i, v := range []string{"Echilibrat", "Rapid", "Procesor", "Turbo"} {
+			kind := 0
+			if s.Preset == i {
+				kind = 3
 			}
-			left(88, 270, 772, 16, subtle, "Dimensiunea subtitrării   ·   Font: "+fontLabel(s.Font))
-			for i, v := range []string{"Medie", "Mică", "Mare"} {
-				button(53+i, 88+i*262, 306, 248, 44, v, s.Size == i)
-			}
-			keyLabel := "TMDB opțional   ·   Fără cheie poți căuta pe Wikipedia RO"
-			if s.Builtin {
-				keyLabel = "TMDB inclus în aplicație   ·   Opțional, poți folosi cheia ta"
-			} else if s.HasSeed {
-				keyLabel = "TMDB   ·   Introdu codul de activare din conversație și apasă Gata"
-			}
-			if s.KeySaved {
-				keyLabel = "TMDB   ·   Cheie salvată pentru contul tău Windows"
-				button(57, 690, 375, 170, 34, "Șterge cheia", false)
-			}
-			left(88, 383, 600, 16, subtle, keyLabel)
-			box(88, 418, 772, 44, 10, field)
-			v := "○   Cere titlu și descriere în română"
-			if s.Require {
-				v = "✓   Cere titlu și descriere în română"
-			}
-			button(58, 510, 487, 350, 40, "Verifică actualizările", false)
-			button(56, 88, 487, 355, 40, v, false)
-			label := "○   Caută automat pe Wikipedia RO fără cheie TMDB (trimite titlul și anul)"
-			if s.Wiki {
-				label = "✓   Căutare automată pe Wikipedia RO când lipsește cheia TMDB"
-			}
-			button(60, 88, 544, 772, 40, label, s.Wiki)
-		} else {
-			left(68, 96, 810, 22, white, s.Source)
-			for _, f := range []struct {
-				x, y, w, h int
-				t          string
-			}{{68, 165, 490, 40, "Titlu în engleză"}, {570, 165, 108, 40, "An"}, {68, 248, 502, 40, "Titlu în română"}, {582, 248, 300, 40, "Gen"}, {68, 330, 814, 92, "Descriere în română"}} {
-				left(f.x, f.y-29, f.w, 14, subtle, f.t)
-				box(f.x, f.y, f.w, f.h, 10, field)
-			}
-			button(5, 690, 165, 192, 40, "Caută detalii", false)
-			left(68, 440, 440, 15, subtle, "Pistă de subtitrare")
-			left(630, 440, 240, 15, subtle, "Codificarea textului")
-			button(4, 68, 522, 184, 39, "＋  Subtitrare", false)
-			button(6, 264, 522, 172, 39, "Previzualizare", false)
-			left(68, 574, 830, 14, gold, s.Info)
+			button([]int{50, 51, 52, 61}[i], x0+16+i*((cw-32)/4), y+42, (cw-32)/4-8, 36, v, "", kind)
 		}
+		text(x0+16, y+84, cw-32, 22, 12, subtle, 0, []string{
+			"NVENC P3 · cea mai bună imagine pe placa video NVIDIA",
+			"NVENC P1 · mai rapid, aceeași calitate CQ 22",
+			"x264 veryfast · fără placă video NVIDIA",
+			"NVENC P1 low-latency · cel mai rapid, fără faststart"}[s.Preset])
+		y += 136
+		label(x0, y, 400, "Subtitrare")
+		card(x0, y+26, cw, 92, surface)
+		for i, v := range []string{"Medie", "Mică", "Mare"} {
+			kind := 0
+			if s.Size == i {
+				kind = 3
+			}
+			button(53+i, x0+16+i*130, y+42, 122, 36, v, "", kind)
+		}
+		icon(x0+420, y+42, 20, 36, 16, subtle, icFont)
+		text(x0+446, y+42, cw-462, 36, 13, white, 0, fontLabel(s.Font))
+		text(x0+16, y+84, cw-32, 22, 12, subtle, 0, "Netflix Sans instalat în Windows este folosit automat la fiecare film.")
+		y += 136
+		keyLabel := "Detalii film · TMDB și Wikipedia RO"
+		hint := "Opțional: cheia ta TMDB (v3 sau token v4)"
+		if s.Builtin {
+			hint = "TMDB este inclus în aplicație. Opțional, poți folosi cheia ta TMDB."
+		} else if s.HasSeed {
+			hint = "Introdu codul de activare TMDB și apasă Gata"
+		}
+		if s.KeySaved {
+			hint = "Cheia ta TMDB este salvată, protejată de Windows"
+		}
+		label(x0, y, 400, keyLabel)
+		card(x0, y+26, cw, 70, surface)
+		text(x0+16, y+34, cw-32, 20, 12, subtle, 0, hint)
+		k := keyField()
+		box(x0+k.x, k.y, k.w, k.h, 4, stroke)
+		box(x0+k.x+1, k.y+1, k.w-2, k.h-2, 3, field)
+		box(x0+k.x+1, k.y+k.h-1, k.w-2, 1, 0, subtle)
+		if s.KeySaved {
+			button(57, x0+cw-152, y+56, 136, 32, "Șterge cheia", "", 0)
+		}
+		y += 108
+		toggle(60, x0, y, cw/2-6, "Căutare automată", "Titlu, an, gen și descriere RO când adaugi filme", s.Wiki)
+		toggle(56, x0+cw/2+6, y, cw/2-6, "Cere titlu și descriere RO", "Avertizează înainte de export", s.Require)
+	case 2:
+		button(42, x0, 28, 40, 36, "", icBack, 2)
+		bold(x0+52, 26, cw-260, 40, 24, white, 0, "Detalii film")
+		text(x0+52, 62, cw-260, 20, 13, subtle, 0, s.Source)
+		button(5, x0+cw-180, 30, 180, 36, "Caută detalii", icSearch, 1)
+		card(x0, 100, cw, 300, surface)
+		for _, f := range detailFields() {
+			label(x0+f.x, f.y-24, f.w, f.t)
+			box(x0+f.x, f.y, f.w, f.h, 4, stroke)
+			box(x0+f.x+1, f.y+1, f.w-2, f.h-2, 3, field)
+			box(x0+f.x+1, f.y+f.h-1, f.w-2, 1, 0, subtle)
+		}
+		card(x0, 416, cw, 110, surface)
+		label(x0+16, 428, 400, "Pistă de subtitrare")
+		label(x0+cw-280, 428, 260, "Codificarea textului")
+		button(4, x0+16, 486, 210, 32, "Adaugă subtitrare", icAdd, 0)
+		button(6, x0+234, 486, 176, 32, "Previzualizare", icView, 0)
+		c := subtle
+		if s.Info != "" {
+			c = amber
+		}
+		text(x0, 540, cw, 22, 13, c, 0, s.Info)
 	}
 	return a
+}
+
+type formField struct {
+	id, x, y, w, h int
+	t              string
+}
+
+// detailFields: the text boxes of the film details page, x relative to the
+// content column. The native edit controls sit inside these frames.
+func detailFields() []formField {
+	cw := winW - navW - 64
+	return []formField{{10, 16, 140, 520, 32, "Titlu în engleză"}, {11, 552, 140, cw - 568, 32, "An"}, {12, 16, 210, 520, 32, "Titlu în română"}, {14, 552, 210, cw - 568, 32, "Gen"}, {13, 16, 280, cw - 32, 104, "Descriere în română"}}
+}
+
+// keyField is the TMDB key box on the settings page.
+func keyField() formField {
+	cw := winW - navW - 64
+	return formField{20, 16, 420, cw - 180, 32, ""}
+}
+
+type boxFn func(x, y, w, h, r, c int)
+type textFn func(x, y, w, h, n, c, align int, v string)
+type iconFn func(x, y, w, h, n, c int, glyph string)
+type labelFn func(x, y, w int, v string)
+type cardFn func(x, y, w, h, c int)
+type buttonFn func(id, x, y, w, h int, v, glyph string, kind int)
+type chipFn func(x, y, w int, v string, c, fill int)
+
+// films is the main page: queue on the left, the selected film on the right,
+// export bar at the bottom.
+func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon iconFn, label labelFn, card cardFn, button buttonFn, chip chipFn) {
+	bold(x0, 28, 300, 40, 28, white, 0, "Filme")
+	sub := "Adaugă filme MKV, MP4 sau AVI cu subtitrare în română"
+	if s.Count > 0 {
+		sub = fmt.Sprintf("%d în listă  ·  %d pregătite", s.Count, s.Ready)
+	}
+	text(x0, 64, 420, 20, 13, subtle, 0, sub)
+	if s.Count > 0 {
+		button(2, x0+cw-168, 30, 168, 36, "Adaugă filme", icAdd, 0)
+		if s.HasSub && !s.Busy {
+			button(59, x0+cw-340, 30, 164, 36, "Test viteză", icSpeed, 0)
+		}
+	}
+	barY := winH - 84
+	if s.Count == 0 {
+		card(x0, 100, cw, barY-124, surface)
+		box(x0+cw/2-36, 170, 72, 72, 16, goldTint)
+		icon(x0+cw/2-36, 170, 72, 72, 30, gold, icFilm)
+		bold(x0, 262, cw, 36, 22, white, 1, "Adaugă primul film")
+		text(x0+40, 300, cw-80, 24, 14, subtle, 1, "Trage filmele aici sau alege fișiere de pe calculator. Subtitrarea .srt cu același nume se adaugă singură.")
+		button(2, x0+cw/2-100, 346, 200, 40, "Alege filme", icFolder, 1)
+		text(x0, 404, cw, 20, 12, faint, 1, "MKV  ·  MP4  ·  MOV  ·  AVI  ·  M4V  ·  TS  ·  WebM")
+	} else {
+		lw := cw - 372
+		if s.Count > perPage {
+			pages := (s.Count + perPage - 1) / perPage
+			button(44, x0+lw-112, 102, 32, 28, "", icPrev, 2)
+			text(x0+lw-80, 102, 48, 28, 12, subtle, 1, fmt.Sprintf("%d / %d", s.First/perPage+1, pages))
+			button(45, x0+lw-32, 102, 32, 28, "", icNext, 2)
+		}
+		text(x0+4, 102, 200, 28, 12, subtle, 0, "Coadă de export")
+		for i, r := range s.Rows {
+			y := 136 + i*66
+			c := surface
+			if s.Hover == 100+r.Index {
+				c = raised
+			}
+			if r.Selected {
+				c = goldTint
+			}
+			box(x0, y, lw, 60, 6, c)
+			(*a)[len(*a)-1].ID = 100 + r.Index
+			if r.Selected {
+				box(x0, y+18, 3, 24, 2, gold)
+			}
+			text(x0+14, y, 28, 60, 12, faint, 0, fmt.Sprintf("%02d", r.Index+1))
+			bold(x0+44, y+9, lw-210, 22, 14, white, 0, r.Name)
+			meta := r.Runtime
+			if r.Source != "" {
+				if meta != "" {
+					meta += "   ·   "
+				}
+				meta += r.Source
+			}
+			text(x0+44, y+31, lw-210, 20, 12, subtle, 0, meta)
+			state, ink, fill := r.State, subtle, raised
+			switch {
+			case r.Done:
+				state, ink, fill = "Salvat", green, greenBg
+			case r.State == "În curs":
+				ink, fill = gold, goldTint
+			case r.Ready:
+				ink, fill = green, greenBg
+			case r.Sub == "Fără subtitrare":
+				state, ink, fill = "Fără subtitrare", amber, amberBg
+			default:
+				ink, fill = amber, amberBg
+			}
+			chip(x0+lw-152, y+18, 140, state, ink, fill)
+		}
+		// Selected film
+		dx := x0 + cw - 356
+		card(dx, 102, 356, barY-126, surface)
+		bold(dx+20, 118, 316, 28, 18, white, 0, s.SelectedName)
+		text(dx+20, 146, 316, 20, 12, subtle, 0, s.Video)
+		facts := []struct{ glyph, k, v string }{{icClock, "Durată", s.Runtime}, {icVideo, "Fișier de ieșire", s.Output}}
+		for i, f := range facts {
+			y := 180 + i*46
+			icon(dx+20, y, 20, 40, 16, subtle, f.glyph)
+			text(dx+50, y, 120, 18, 12, subtle, 0, f.k)
+			text(dx+50, y+18, 286, 22, 14, white, 0, f.v)
+		}
+		box(dx+20, 280, 316, 1, 0, line)
+		badge, c, fill := "Subtitrare externă", green, greenBg
+		if s.Embedded {
+			badge = "Subtitrare integrată"
+		}
+		if !s.HasSub {
+			badge, c, fill = "Lipsește subtitrarea", amber, amberBg
+		}
+		if s.Block != "" {
+			badge, c, fill = "Sursă incompatibilă", red, 0x2e1a1a
+		}
+		if s.Done {
+			badge, c, fill = "Subtitrare lipită în MP4", green, greenBg
+		}
+		box(dx+20, 296, 316, 64, 6, fill)
+		icon(dx+32, 296, 20, 36, 16, c, icCaption)
+		bold(dx+60, 300, 270, 28, 14, c, 0, badge)
+		text(dx+60, 326, 268, 24, 12, white, 0, s.Track)
+		if s.HasSub && !s.Done {
+			button(4, dx+20, 372, 152, 32, "Schimbă", icCaption, 0)
+			button(43, dx+180, 372, 156, 32, "Scoate", icClose, 0)
+		} else if !s.Done {
+			button(4, dx+20, 372, 316, 32, "Adaugă subtitrare", icAdd, 1)
+		}
+		note := s.Info
+		if note == "" {
+			note = "Subtitrarea va fi lipită permanent în imagine."
+		}
+		text(dx+20, 414, 316, 20, 12, subtle, 0, note)
+		pre := 0
+		if s.HasSub {
+			pre = 6
+		}
+		button(pre, dx+20, barY-76, 160, 32, "Previzualizare", icView, 0)
+		button(41, dx+188, barY-76, 100, 32, "Detalii", icInfo, 0)
+		button(3, dx+296, barY-76, 40, 32, "", icDelete, 0)
+	}
+
+	// Export bar
+	box(navW+1, barY, winW-navW-1, 1, 0, line)
+	if s.Running {
+		box(x0, barY+12, cw-232, 4, 2, raised)
+		box(x0, barY+12, (cw-232)*s.Percent/100, 4, 2, gold)
+		labels := []string{"Progres", "Timp scurs", "Rămas", "Final estimat", "Viteză"}
+		values := []string{fmt.Sprintf("%d%%", s.Percent), s.Clock.Elapsed, s.Clock.Remaining, s.Clock.Finish, s.Clock.FPS}
+		step := (cw - 232) / 5
+		for i, v := range values {
+			c := white
+			if i == 2 {
+				c = gold
+			}
+			text(x0+i*step, barY+24, step-8, 18, 12, subtle, 0, labels[i])
+			bold(x0+i*step, barY+42, step-8, 26, 16, c, 0, v)
+		}
+		button(30, x0+cw-208, barY+20, 208, 44, "Oprește", icStop, 0)
+		return
+	}
+	title := fmt.Sprintf("%d din %d pregătite pentru export", s.Ready, s.Count)
+	if s.Count == 0 {
+		title = "Profil de export"
+	}
+	if s.Missing > 0 {
+		title = fmt.Sprintf("Cu subtitrare: %d   ·   Metadate de completat: %d", s.Ready+s.Missing, s.Missing)
+	}
+	if s.Busy {
+		title = s.Status
+	}
+	bold(x0, barY+16, cw-240, 24, 15, white, 0, title)
+	text(x0, barY+42, cw-240, 22, 12, subtle, 0, presetNames[s.Preset]+"   ·   H.264 MP4   ·   AAC   ·   "+fontLabel(s.Font))
+	id := 7
+	if s.Ready+s.Missing == 0 {
+		id = 0
+	}
+	v, glyph := "Începe encodarea", icPlay
+	if s.Count > 0 && id == 0 {
+		if !s.HasSub && s.Block == "" {
+			id, v, glyph = 4, "Adaugă subtitrare", icCaption
+		} else if !s.Done {
+			id, v, glyph = 41, "Verifică detaliile", icInfo
+		} else {
+			v, glyph = "Export finalizat", icCheck
+		}
+	}
+	button(id, x0+cw-208, barY+20, 208, 44, v, glyph, 1)
 }
 
 func fontLabel(f string) string {

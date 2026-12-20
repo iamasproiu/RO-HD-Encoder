@@ -8,10 +8,10 @@ import (
 )
 
 func TestLayouts(t *testing.T) {
-	for i, s := range []screen{{}, {Count: 3, Ready: 2, Running: true, Busy: true, Percent: 60, Clock: clockView{"00:04:12", "00:02:48", "18:37:05", "411 fps", 60}, HasSub: true, SelectedName: "Interstellar", SelectedInfo: "1920 × 800  ·  H.264", Track: "Română  ·  SRT  ·  #2", Embedded: true, Output: "Interstellar.2014.mp4", Rows: []row{{0, "Interstellar  (2014)", "1920 × 800 · h264", "Integrată  ·  ron", "În curs", true, true, false}, {1, "Dune  (2021)", "1920 × 804 · h264", "Dune.ro.srt", "Pregătit", false, true, false}, {2, "Doomsday Avengers  (2026)", "1920 × 800 · h264", "Fără subtitrare", "Alege subtitrarea", false, false, false}}}, {Page: 1}, {Page: 2, Source: "Interstellar.2014.mkv"}} {
+	for i, s := range []screen{{}, {Count: 3, Ready: 2, Running: true, Busy: true, Percent: 60, Clock: clockView{"00:04:12", "00:02:48", "18:37:05", "411 fps", 60}, HasSub: true, SelectedName: "Interstellar", SelectedInfo: "1920 × 800  ·  H.264", Track: "Română  ·  SRT  ·  #2", Embedded: true, Output: "Interstellar.2014.mp4", Rows: []row{{0, "Interstellar  (2014)", "1920 × 800 · h264", "Integrată  ·  ron", "În curs", true, true, false, "2 h 49 min"}, {1, "Dune  (2021)", "1920 × 804 · h264", "Dune.ro.srt", "Pregătit", false, true, false, ""}, {2, "Doomsday Avengers  (2026)", "1920 × 800 · h264", "Fără subtitrare", "Alege subtitrarea", false, false, false, ""}}}, {Page: 1}, {Page: 1, KeySaved: true, Preset: 3}, {Page: 2, Source: "Interstellar.2014.mkv"}} {
 		a := layout(s)
 		for k, q := range a {
-			if q.X+q.W > 950 || q.Y+q.H > 630 {
+			if q.X+q.W > winW || q.Y+q.H > winH {
 				t.Fatal(q)
 			}
 			if q.ID > 0 && q.ID < 100 && (a[k+1].Text == "" || a[k+1].Color == q.Color) {

@@ -32,10 +32,10 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version}
 	if selected >= 0 {
 		j := queue[selected]
-		s.First = selected / 5 * 5
+		s.First = selected / perPage * perPage
 		s.HasSub = j.Sub != "" && j.Block == ""
 		s.Source = filepath.Base(j.Path)
 		s.Info = j.note
@@ -44,8 +44,10 @@ func state() screen {
 		s.Embedded = strings.HasPrefix(j.Sub, "#")
 		s.SelectedName = j.Name
 		s.SelectedInfo = j.Info
-		if d := runtimeLabel(j.Duration); d != "" {
-			s.SelectedInfo = d + "   ·   " + j.Info
+		s.Video = strings.ReplaceAll(j.Info, " · ", "  ·  ")
+		s.Runtime = runtimeLabel(j.Duration)
+		if s.Runtime == "" {
+			s.Runtime = "Necunoscută"
 		}
 		s.Done = j.done
 		s.Block = j.Block
@@ -72,7 +74,7 @@ func state() screen {
 		if why == "Date RO lipsă" {
 			s.Missing++
 		}
-		if i < s.First || i >= s.First+5 {
+		if i < s.First || i >= s.First+perPage {
 			continue
 		}
 		if j == current {
@@ -83,7 +85,7 @@ func state() screen {
 		if j.Year != "" {
 			name += "  (" + j.Year + ")"
 		}
-		s.Rows = append(s.Rows, row{i, name, j.Info, subtitle, why, i == selected, ready, j.done})
+		s.Rows = append(s.Rows, row{i, name, j.Info, subtitle, why, i == selected, ready, j.done, runtimeLabel(j.Duration)})
 	}
 	return s
 }
@@ -98,7 +100,7 @@ func canvas(h H) {
 	var ps [12]uint64
 	dc := w("BeginPaint", h, ptr(&ps))
 	defer w("EndPaint", h, ptr(&ps))
-	W, Ht := px(950), px(630)
+	W, Ht := px(winW), px(winH)
 	if dib == 0 || dibW != W || dibH != Ht {
 		if dib != 0 {
 			call(g, "DeleteDC", dibDC)
@@ -137,14 +139,22 @@ func canvas(h H) {
 		if q.Text == "" {
 			continue
 		}
-		if fonts[q.Size] == 0 {
-			weight := H(400)
-			if q.Size >= 17 || q.Size == 15 {
-				weight = 600
-			}
-			fonts[q.Size] = makefont(H(px(q.Size)), weight)
+		weight := q.Weight
+		if weight == 0 {
+			weight = 400
 		}
-		call(g, "SelectObject", mem, fonts[q.Size])
+		key := q.Size*10000 + weight
+		if q.Icon {
+			key = -q.Size
+		}
+		if fonts[key] == 0 {
+			if q.Icon {
+				fonts[key] = iconFont(H(px(q.Size)))
+			} else {
+				fonts[key] = makefont(H(px(q.Size)), H(weight))
+			}
+		}
+		call(g, "SelectObject", mem, fonts[key])
 		call(g, "SetTextColor", mem, rgb(H(q.Color)))
 		r := rect{int32(px(q.X)), int32(px(q.Y)), int32(px(q.X + q.W)), int32(px(q.Y + q.H))}
 		v := syscall.StringToUTF16(strings.ReplaceAll(q.Text, "\x00", ""))
@@ -164,7 +174,7 @@ func rescale(newDPI H, suggested *rect) {
 		delete(fonts, k)
 	}
 	old := font
-	font = makefont(H(px(16)), 400)
+	font = makefont(H(px(15)), 400)
 	for h, r := range placed {
 		w("MoveWindow", h, H(px(r[0])), H(px(r[1])), H(px(r[2])), H(px(r[3])), 0)
 		msg(h, 0x30, font, 0)
@@ -209,16 +219,18 @@ func click(id int) {
 		show(selected)
 	case id == 41 && selected >= 0:
 		switchPage(2)
-	case id == 42:
+	case id == 46 && page == 0:
+		return
+	case id == 42 || id == 46:
 		if page == 1 && (!applyKey() || !savePreferences()) {
 			return
 		}
 		switchPage(0)
 	case id == 44 || id == 45:
 		if len(queue) > 0 {
-			d := -5
+			d := -perPage
 			if id == 45 {
-				d = 5
+				d = perPage
 			}
 			show(max(0, min(len(queue)-1, selected+d)))
 		}
@@ -246,16 +258,21 @@ func click(id int) {
 	}
 }
 func initUI() {
-	edit(20, 88, 428, 772, 26, 0xa0)
+	x0 := navW + 32
+	k := keyField()
+	edit(20, x0+k.x+8, k.y+4, k.w-16, k.h-8, 0xa0)
 	ctrl(19, "BUTTON", "", 3, 0, 0, 1, 1)
 	msg(ui[19], 0xf1, 0, 0)
-	edit(10, 68, 174, 490, 26, 128)
-	edit(11, 570, 174, 108, 26, 128)
-	edit(12, 68, 257, 502, 26, 128)
-	edit(14, 582, 257, 300, 26, 128)
-	edit(13, 68, 340, 814, 73, 0x200044)
-	combo(15, 68, 470, 542)
-	combo(16, 630, 470, 252, "Automat", "UTF-8", "Windows-1250")
+	for _, f := range detailFields() {
+		style := H(128)
+		if f.id == 13 {
+			style = 0x200044
+		}
+		edit(f.id, x0+f.x+8, f.y+4, f.w-16, f.h-8, style)
+	}
+	cw := winW - navW - 64
+	combo(15, x0+16, 450, cw-320)
+	combo(16, x0+cw-280, 450, 264, "Automat", "UTF-8", "Windows-1250")
 	combo(17, 0, 0, 1, "P3", "P1", "CPU", "Turbo")
 	msg(ui[17], 0x14e, 3, 0)
 	combo(18, 0, 0, 1, "M", "S", "L")
@@ -377,9 +394,9 @@ func subtitleMenu() {
 		}
 		entry(idx+1, label, flags)
 	}
-	pt := [2]int32{540, 359}
+	pt := [2]int32{winW - 368, 404}
 	if page == 2 {
-		pt = [2]int32{68, 558}
+		pt = [2]int32{navW + 48, 518}
 	}
 	pt = [2]int32{int32(px(int(pt[0]))), int32(px(int(pt[1])))}
 	w("ClientToScreen", win, ptr(&pt))
