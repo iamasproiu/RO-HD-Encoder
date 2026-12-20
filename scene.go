@@ -63,6 +63,18 @@ const (
 	icAuto     = "\ue945"
 	icPause    = "\ue769"
 	icGlobe    = "\ue774"
+	icScreen   = "\ue7f4"
+	icDrive    = "\ueda2"
+	icBright   = "\ue706"
+	icDown2    = "\ue74b"
+	icColor    = "\ue790"
+	icBrush    = "\ue771"
+	icMic      = "\ue720"
+	icSpeakers = "\ue7f5"
+	icEdit     = "\ue70f"
+	icRename   = "\ue8ac"
+	icWarn     = "\ue7ba"
+	icDownload = "\ue896"
 )
 
 type tile struct {
@@ -173,15 +185,21 @@ func layout(s screen) []tile {
 		bold(x0+26, y, w-(x0-x)-26, h, 14, ink, 0, v)
 		icon(x0, y, 18, h, 16, ink, glyph)
 	}
-	toggle := func(id, x, y, w int, title, hint string, on bool) {
+	// tileIcon: the rounded icon square at the start of a settings row.
+	tileIcon := func(x, y int, glyph string) {
+		box(x, y, 36, 36, 8, raised)
+		icon(x, y, 36, 36, 18, gold, glyph)
+	}
+	toggle := func(id, x, y, w int, glyph, title, hint string, on bool) {
 		c := surface
 		if s.Hover == id || s.Focus == id {
 			c = raised
 		}
 		card(x, y, w, 64, c)
 		a[len(a)-1].ID = id
-		text(x+20, y+12, w-170, 22, 14, white, 0, title)
-		text(x+20, y+34, w-170, 18, 12, subtle, 0, hint)
+		text(x+64, y+12, w-214, 22, 14, white, 0, title)
+		text(x+64, y+34, w-214, 18, 12, subtle, 0, hint)
+		tileIcon(x+16, y+14, glyph)
 		tx := x + w - 64
 		if on {
 			box(tx, y+22, 40, 20, 10, gold)
@@ -268,13 +286,14 @@ func layout(s screen) []tile {
 	// Windows 11 settings rows: title and a short explanation on the left,
 	// the control on the right.
 	section := func(y int, v string) { bold(x0+2, y, cw, 22, 14, white, 0, v) }
-	setting := func(y int, title, hint string, controlW int) {
+	setting := func(y int, glyph, title, hint string, controlW int) {
 		card(x0, y, cw, 64, surface)
-		text(x0+20, y+12, cw-controlW-56, 22, 14, white, 0, title)
-		text(x0+20, y+34, cw-controlW-56, 18, 12, subtle, 0, hint)
+		tileIcon(x0+16, y+14, glyph)
+		text(x0+64, y+12, cw-controlW-100, 22, 14, white, 0, title)
+		text(x0+64, y+34, cw-controlW-100, 18, 12, subtle, 0, hint)
 	}
-	choice := func(y int, title, hint string, ids []int, labels []string, sel, w int) {
-		setting(y, title, hint, w)
+	choice := func(y int, glyph, title, hint string, ids []int, labels []string, sel, w int) {
+		setting(y, glyph, title, hint, w)
 		segment(ids, labels, sel, x0+cw-16-w, y+14, w+8, 36)
 	}
 	if settings {
@@ -292,31 +311,31 @@ func layout(s screen) []tile {
 		films(&a, s, x0, cw, box, text, bold, icon, label, card, button, chip)
 	case 1:
 		section(100, "Calitate")
-		choice(128, "Viteză", []string{
+		choice(128, icSpeed, "Viteză", []string{
 			"Placa NVIDIA · cea mai bună imagine",
 			"Placa NVIDIA · mai rapid, aceeași calitate",
 			"Fără placă NVIDIA · mai lent",
 			"Cel mai rapid · pentru teste"}[s.Preset], []int{50, 51, 52, 61}, []string{"Echilibrat", "Rapid", "Procesor", "Turbo"}, s.Preset, 440)
-		choice(200, "Format video", []string{
+		choice(200, icVideo, "Format video", []string{
 			"Merge pe orice televizor, telefon și browser",
 			"Fișier cu ~40% mai mic, la aceeași calitate",
 			"Cel mai mic fișier · placă RTX 40 sau mai nouă"}[s.Codec], []int{70, 71, 91}, []string{"H.264", "H.265", "AV1"}, s.Codec, 330)
-		choice(272, "Rezoluție", []string{
+		choice(272, icScreen, "Rezoluție", []string{
 			"Filmele 4K ajung la 1080p, restul rămân la fel",
 			"Fișier mic pentru telefon, subtitrare mai mare"}[b2i(s.Res720)], []int{92, 93}, []string{"Până la 1080p", "720p · telefon"}, b2i(s.Res720), 330)
 		section(354, "Mărime și HDR")
-		choice(382, "Mărimea fișierului", []string{
+		choice(382, icDrive, "Mărimea fișierului", []string{
 			"Niciodată mai mare decât filmul original",
 			"Încape pe stick-uri USB FAT32",
 			"Bun pentru telefon și tabletă",
 			"Pentru trimis · calitate mai slabă la filme lungi"}[s.SizeCap], []int{72, 73, 74, 75}, []string{"Ca originalul", "4 GB", "2 GB", "1 GB"}, s.SizeCap, 440)
-		choice(454, "Filme HDR și Dolby Vision", []string{
+		choice(454, icBright, "Filme HDR și Dolby Vision", []string{
 			"Culori ca în original, pentru ecrane HDR",
 			"Culori corecte pe orice ecran · mai lent"}[b2i(s.ToSDR)], []int{88, 89}, []string{"Păstrează HDR", "Convertește în SDR"}, b2i(s.ToSDR), 380)
 		text(x0+2, 530, cw, 20, 12, faint, 0, "Opțiunile HDR se aplică doar filmelor HDR. Celelalte se encodează normal, cu formatul ales mai sus.")
 	case 3:
 		section(100, "Mod")
-		choice(128, "Cum apare subtitrarea", []string{
+		choice(128, icCaption, "Cum apare subtitrarea", []string{
 			"Merge pe orice ecran · filmul se reencodează",
 			"Export în câteva secunde, calitate identică · se poate opri din player"}[b2i(s.SoftSub)], []int{94, 95}, []string{"Lipită în imagine", "Pistă separată"}, b2i(s.SoftSub), 380)
 		aspect := "Aspect"
@@ -325,33 +344,33 @@ func layout(s screen) []tile {
 		}
 		section(210, aspect)
 		order := []int{1, 0, 2}[s.Size] // combo: Medie, Mică, Mare → shown Mică, Medie, Mare
-		choice(238, "Mărime", "Font: "+fontLabel(s.Font), []int{54, 53, 55}, []string{"Mică", "Medie", "Mare"}, order, 330)
-		choice(310, "Poziție", "Mai sus dacă televizorul taie marginea", []int{82, 83}, []string{"Jos", "Mai sus"}, b2i(s.SubHigh), 330)
-		choice(382, "Culoare", "Galbenul se citește ușor peste zăpadă sau cer", []int{84, 85}, []string{"Alb", "Galben"}, b2i(s.SubYellow), 330)
-		choice(454, "Fundal", "Caseta ajută în scenele luminoase", []int{86, 87}, []string{"Contur", "Casetă"}, b2i(s.SubBox), 330)
+		choice(238, icFont, "Mărime", "Font: "+fontLabel(s.Font), []int{54, 53, 55}, []string{"Mică", "Medie", "Mare"}, order, 330)
+		choice(310, icDown2, "Poziție", "Mai sus dacă televizorul taie marginea", []int{82, 83}, []string{"Jos", "Mai sus"}, b2i(s.SubHigh), 330)
+		choice(382, icColor, "Culoare", "Galbenul se citește ușor peste zăpadă sau cer", []int{84, 85}, []string{"Alb", "Galben"}, b2i(s.SubYellow), 330)
+		choice(454, icBrush, "Fundal", "Caseta ajută în scenele luminoase", []int{86, 87}, []string{"Contur", "Casetă"}, b2i(s.SubBox), 330)
 		if s.SoftSub {
 			text(x0+2, 530, cw, 20, 12, faint, 0, "Pista separată folosește stilul playerului. Unele televizoare vechi nu o afișează: atunci alege „Lipită în imagine”.")
 		}
 	case 5:
 		section(100, "Pistele din MP4")
-		toggle(79, x0, 128, cw, "Dialog clar", "La filmele 5.1 vocile sunt aduse în față, exploziile mai încet, volum egal", s.Dialog)
-		toggle(90, x0, 200, cw, "Păstrează sunetul surround original", "Doar la filmele 5.1, 7.1 sau Atmos: a doua pistă lângă cea stereo, Atmos E-AC-3 copiat întocmai", s.Surround)
+		toggle(79, x0, 128, cw, icMic, "Dialog clar", "La filmele 5.1 vocile sunt aduse în față, exploziile mai încet, volum egal", s.Dialog)
+		toggle(90, x0, 200, cw, icSpeakers, "Păstrează sunetul surround original", "Doar la filmele 5.1, 7.1 sau Atmos: a doua pistă lângă cea stereo, Atmos E-AC-3 copiat întocmai", s.Surround)
 		text(x0+2, 280, cw, 20, 12, faint, 0, "Prima pistă e mereu stereo, ca să meargă pe orice aparat. Pista audio a filmului se alege la fiecare film, în Detalii.")
 	case 6:
 		section(100, "Subtitrare")
-		toggle(78, x0, 128, cw, "Corectare automată", "Replici în ordine, fără suprapuneri, destul timp pe ecran ca să le poți citi", s.Tidy)
-		toggle(96, x0, 200, cw, "Sincronizare automată cu vocea", "Înainte de export potrivește replicile cu vorbirea (decalaj și 25/24 fps)", s.AutoSync)
-		toggle(97, x0, 272, cw, "Caută subtitrare pe OpenSubtitles", "Când filmul adăugat nu are subtitrare în română", s.AutoSubs)
+		toggle(78, x0, 128, cw, icEdit, "Corectare automată", "Replici în ordine, fără suprapuneri, destul timp pe ecran ca să le poți citi", s.Tidy)
+		toggle(96, x0, 200, cw, icSync, "Sincronizare automată cu vocea", "Înainte de export potrivește replicile cu vorbirea (decalaj și 25/24 fps)", s.AutoSync)
+		toggle(97, x0, 272, cw, icDownload, "Caută subtitrare pe OpenSubtitles", "Când filmul adăugat nu are subtitrare în română", s.AutoSubs)
 		section(354, "Filme")
-		toggle(60, x0, 382, cw, "Detalii film automat", "Titlu, an, gen, descriere și poster de pe TMDB când adaugi filme", s.Wiki)
+		toggle(60, x0, 382, cw, icInfo, "Detalii film automat", "Titlu, an, gen, descriere și poster de pe TMDB când adaugi filme", s.Wiki)
 		watch := "Filmele puse aici se adaugă și se encodează singure"
 		if s.WatchDir != "" {
 			watch = s.WatchDir
 		}
-		setting(454, "Folder urmărit", watch, 272)
+		setting(454, icView, "Folder urmărit", watch, 272)
 		if s.WatchDir != "" {
 			button(47, x0+cw-288, 470, 160, 32, "Schimbă", icFolder, 0)
-			button(48, x0+cw-120, 470, 104, 32, "Oprește", "", 0)
+			button(48, x0+cw-120, 470, 104, 32, "Oprește", icClose, 0)
 		} else {
 			button(47, x0+cw-176, 470, 160, 32, "Alege folder", icFolder, 0)
 		}
@@ -361,15 +380,15 @@ func layout(s screen) []tile {
 		if s.OutDir != "" {
 			where = s.OutDir
 		}
-		setting(128, "Folder de export", where, 320)
+		setting(128, icFolder, "Folder de export", where, 320)
 		button(76, x0+cw-328, 144, 160, 32, "Alege folder", icFolder, 0)
 		kind := 0
 		if s.OutDir == "" {
 			kind = 3
 		}
-		button(77, x0+cw-160, 144, 144, 32, "Lângă film", "", kind)
-		choice(200, "Numele fișierului", "Exemplu: "+s.NameExample, []int{24, 25, 26, 27}, []string{"Titlu.2014", "Titlu (2014)", "titlu-2014", "titlu_2014"}, s.NameStyle, 440)
-		toggle(56, x0, 272, cw, "Cere titlu și descriere în română", "Avertizează înainte de export dacă lipsesc", s.Require)
+		button(77, x0+cw-160, 144, 144, 32, "Lângă film", icFilm, kind)
+		choice(200, icRename, "Numele fișierului", "Exemplu: "+s.NameExample, []int{24, 25, 26, 27}, []string{"Titlu.2014", "Titlu (2014)", "titlu-2014", "titlu_2014"}, s.NameStyle, 440)
+		toggle(56, x0, 272, cw, icWarn, "Cere titlu și descriere în română", "Avertizează înainte de export dacă lipsesc", s.Require)
 		section(354, "Servicii online")
 		tmdb := "Inclus în aplicație · poți pune cheia ta"
 		if s.KeySaved {
@@ -384,7 +403,7 @@ func layout(s screen) []tile {
 			opensubs = "Inclus în aplicație · poți pune cheia ta"
 		}
 		for i, k := range keyFields() {
-			setting(382+i*72, []string{"TMDB · detalii film", "OpenSubtitles · subtitrări"}[i], []string{tmdb, opensubs}[i], k.w)
+			setting(382+i*72, []string{icInfo, icCaption}[i], []string{"TMDB · detalii film", "OpenSubtitles · subtitrări"}[i], []string{tmdb, opensubs}[i], k.w)
 			box(x0+k.x, k.y, k.w, k.h, 4, stroke)
 			box(x0+k.x+1, k.y+1, k.w-2, k.h-2, 3, field)
 			box(x0+k.x+1, k.y+k.h-1, k.w-2, 1, 0, subtle)
