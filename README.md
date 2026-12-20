@@ -18,6 +18,12 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## 0.17.1
+
+- Export mai ușor: sincronizarea automată cu vocea ascultă doar câteva bucăți din film, nu mai citește tot fișierul înainte de fiecare export.
+- Subtitrările din fișier și cele de pe OpenSubtitles potrivite după amprenta filmului nu mai trec prin sincronizare.
+- „Dialog clar” folosește un filtru de nivel mai ușor pentru procesor.
+
 ## 0.17.0
 
 - Numele implicit al fișierului pune punct în loc de spații: „The.Dark.Knight.2008.mp4”.
