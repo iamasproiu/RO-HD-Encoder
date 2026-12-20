@@ -1,0 +1,120 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+var cueRE = regexp.MustCompile(`(?m)^([0-9]+:[0-9]{2}:[0-9]{2})[,.]([0-9]{2})[0-9][ \t]+-->[ \t]+([0-9]+:[0-9]{2}:[0-9]{2})[,.]([0-9]{2})[0-9].*$`)
+
+func wrapRO(s string) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r", ""))
+	s = strings.NewReplacer("{", "｛", "}", "｝", "\\", "＼").Replace(s)
+	lines := strings.Split(s, "\n")
+	if len(lines) == 2 && utf8.RuneCountInString(lines[0]) <= 42 && utf8.RuneCountInString(lines[1]) <= 42 {
+		return strings.Join(lines, `\N`)
+	}
+	words := strings.Fields(s)
+	s = strings.Join(words, " ")
+	n := utf8.RuneCountInString(s)
+	if n <= 42 {
+		return s
+	}
+	best := 1000000
+	out := s
+	for i := 1; i < len(words); i++ {
+		a := strings.Join(words[:i], " ")
+		b := strings.Join(words[i:], " ")
+		l := utf8.RuneCountInString(a)
+		r := n - l - 1
+		score := max(l, r)*3 + max(0, max(l, r)-42)*100
+		if l > r {
+			score += 4
+		}
+		if strings.Contains(" de la pe în cu și că un o din să pentru ", " "+strings.ToLower(words[i-1])+" ") {
+			score += 12
+		}
+		if strings.ContainsAny(words[i-1], ",.!?") {
+			score -= 7
+		}
+		if score < best {
+			best = score
+			out = a + `\N` + b
+		}
+	}
+	return out
+}
+func styledFilter(dir, s, size string, width, height int) string {
+	return renderFilter(dir, s, size, width, height, false)
+}
+func renderFilter(dir, s, size string, width, height int, turbo bool) string {
+	fontdir := filepath.Join(dir, "fonts")
+	check(os.MkdirAll(fontdir, 0700))
+	face := "Segoe UI"
+	if exe, e := os.Executable(); e == nil {
+		if b, e := os.ReadFile(filepath.Join(filepath.Dir(exe), "Fonts", "Netflix Sans Medium.otf")); e == nil {
+			check(os.WriteFile(filepath.Join(fontdir, "Medium.otf"), b, 0600))
+			face = "Netflix Sans Medium"
+		}
+	}
+	fs := map[string]int{"S": 54, "M": 62, "L": 70}[size]
+	if fs == 0 {
+		fs = 62
+	}
+	if height > 0 && width > 0 {
+		fs = int(float64(fs)*min(1.34, max(1.0, 0.5+0.5*float64(width)*9/(16*float64(height)))) + 0.5)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: RO,%s,%d,&H00FFFFFF,&H00FFFFFF,&H70000000,&HFF000000,0,0,0,0,100,100,0,0,1,1.15,0,2,80,80,69,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`, face, fs)
+	s = strings.ReplaceAll(s, "\r", "")
+	count := 0
+	for _, block := range regexp.MustCompile(`\n[ \t]*\n+`).Split(s, -1) {
+		m := cueRE.FindStringSubmatch(block)
+		if m == nil {
+			continue
+		}
+		t := wrapRO(block[strings.Index(block, m[0])+len(m[0]):])
+		if t == "" {
+			continue
+		}
+		start, end := m[1]+"."+m[2], m[3]+"."+m[4]
+		if strings.HasPrefix(start, "0:") {
+			start = "0" + start
+		}
+		if strings.HasPrefix(end, "0:") {
+			end = "0" + end
+		}
+		styles := []string{
+			`{\1c&H000000&\1a&H50&\3c&H000000&\3a&H55&\bord3.5\blur5.2\shad0\pos(961,1015)}`,
+			`{\1c&H000000&\1a&H45&\3c&H000000&\3a&H48&\bord1.5\blur1.6\shad0\pos(961,1013)}`,
+			`{\blur0.35\pos(960,1011)}`,
+		}
+		if turbo {
+			styles = []string{`{\bord1.5\shad2\4c&H000000&\4a&H55&\pos(960,1011)}`}
+		}
+		for layer, style := range styles {
+			fmt.Fprintf(&b, "Dialogue: %d,%s,%s,RO,,0,0,0,,%s%s\n", layer, start, end, style, t)
+		}
+		count++
+	}
+	assert(count > 0, "Subtitrarea nu conține replici valide.")
+	check(os.WriteFile(filepath.Join(dir, "ro.ass"), []byte(b.String()), 0600))
+	return "ass=ro.ass:fontsdir=fonts"
+}

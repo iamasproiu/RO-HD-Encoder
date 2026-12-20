@@ -1,0 +1,72 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+var autoWiki, testingSpeed bool
+
+type preferences struct {
+	Preset, Size  int
+	Require, Wiki bool
+}
+
+func prefsFile() string { return filepath.Join(filepath.Dir(vault), "settings.json") }
+func loadPreferences() {
+	if vault == "" {
+		return
+	}
+	var p preferences
+	b, e := os.ReadFile(prefsFile())
+	if e != nil || json.Unmarshal(b, &p) != nil || p.Preset < 0 || p.Preset > 3 || p.Size < 0 || p.Size > 2 {
+		return
+	}
+	msg(ui[17], 0x14e, H(p.Preset), 0)
+	msg(ui[18], 0x14e, H(p.Size), 0)
+	if p.Require {
+		msg(ui[19], 0xf1, 1, 0)
+	}
+	autoWiki = p.Wiki
+}
+func savePreferences() bool {
+	b, _ := json.Marshal(preferences{choice(17), choice(18), msg(ui[19], 0xf0, 0, 0) == 1, autoWiki})
+	if vault == "" || os.MkdirAll(filepath.Dir(vault), 0700) != nil || os.WriteFile(prefsFile(), b, 0600) != nil {
+		alert("Nu am putut salva preferințele.")
+		return false
+	}
+	return true
+}
+func startBenchmark(source *item) {
+	sample := *source
+	sample.Size = []string{"M", "S", "L"}[choice(18)]
+	job := sample.Job
+	sample.Duration = min(sample.Duration, 60.0)
+	testingSpeed = true
+	halt = false
+	current = &sample
+	startTime = time.Now()
+	percent = 0
+	counter = clockAt(startTime, startTime, sample.Duration, "")
+	async(func() (finish func()) {
+		var result string
+		defer func() {
+			if e := recover(); e != nil {
+				result = fmt.Sprint(e)
+			}
+			finish = func() {
+				testingSpeed = false
+				current = nil
+				refresh()
+				if !halt {
+					alert(result)
+				}
+			}
+		}()
+		result = api(Request{Action: "benchmark", J: job}).(string)
+		return
+	})
+}

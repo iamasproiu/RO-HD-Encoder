@@ -1,0 +1,403 @@
+package main
+
+import (
+	"bufio"
+	"context"
+
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+var ff, probe string
+
+type Job struct {
+	CopyAudio                                                         bool
+	Width, Height                                                     int
+	Path, Sub, Name, Year, Title, Desc, Genre, Size, Preset, Encoding string
+	Duration                                                          float64
+	Tracks                                                            map[string]string
+	Info, Block                                                       string
+}
+type Request struct {
+	Action, Key string
+	J           Job
+}
+
+var lock sync.Mutex
+var progress string
+var stop context.CancelFunc
+
+func status(s string) { lock.Lock(); progress = s; lock.Unlock() }
+func check(e error) {
+	if e != nil {
+		panic(e.Error())
+	}
+}
+func assert(ok bool, s string) {
+	if !ok {
+		panic(s)
+	}
+}
+func tool(name string) string {
+	exe, _ := os.Executable()
+	for _, p := range []string{filepath.Join(filepath.Dir(exe), name+".exe"), filepath.Join(filepath.Dir(exe), "bin", name+".exe")} {
+		if _, e := os.Stat(p); e == nil {
+			return p
+		}
+	}
+	p, _ := exec.LookPath(name)
+	return p
+}
+
+var yearRE = regexp.MustCompile(`(?:^|[ ._(\[-])(19[0-9]{2}|20[0-9]{2})(?:\b|_)`)
+
+func scan(path string) (j Job) {
+	j.Path = path
+	j.Tracks = map[string]string{}
+	stem := strings.TrimSuffix(path, filepath.Ext(path))
+	j.Name, j.Year = sourceTitle(path)
+	b, e := command(probe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
+	if e != nil {
+		j.Block = "Fișier imposibil de analizat"
+		return
+	}
+	var p struct {
+		Format  struct{ Duration string }
+		Streams []struct {
+			Index, Channels                                                           int
+			Width, Height                                                             int
+			Codec_type, Codec_name, Color_transfer, Color_primaries, Codec_tag_string string
+			Tags                                                                      struct{ Language, Title string }
+			Disposition                                                               struct{ Forced, Attached_pic int }
+		}
+	}
+	check(json.Unmarshal(b, &p))
+	j.Duration, _ = strconv.ParseFloat(p.Format.Duration, 64)
+	auto := []string{}
+	audioSeen := false
+	for _, s := range p.Streams {
+		if !audioSeen && s.Codec_type == "audio" {
+			audioSeen = true
+			j.CopyAudio = s.Codec_name == "aac" && s.Channels == 2
+		}
+		if s.Codec_type == "video" && s.Disposition.Attached_pic == 0 && j.Info == "" {
+			j.Width, j.Height = s.Width, s.Height
+			j.Info = fmt.Sprintf("%d × %d · %s", s.Width, s.Height, s.Codec_name)
+			if s.Color_transfer == "smpte2084" || s.Color_transfer == "arib-std-b67" || s.Color_primaries == "bt2020" || strings.Contains(strings.ToLower(string(b)), "dovi") || strings.HasPrefix(s.Codec_tag_string, "dv") {
+				j.Block = "HDR / Dolby Vision · export protejat, indisponibil"
+			}
+		}
+		if s.Codec_type != "subtitle" {
+			continue
+		}
+		switch s.Codec_name {
+		case "ass", "ssa", "subrip", "mov_text", "webvtt", "text":
+		default:
+			continue
+		}
+		k := fmt.Sprintf("#%d", s.Index)
+		lang := strings.ToLower(s.Tags.Language)
+		label := lang + " " + s.Tags.Title + " · " + s.Codec_name
+		if s.Disposition.Forced == 1 {
+			label += " · forced"
+		}
+		j.Tracks[k] = label
+		if (lang == "ro" || lang == "ron" || lang == "rum") && !strings.Contains(strings.ToLower(label), "forc") {
+			auto = append(auto, k)
+		}
+	}
+	if j.Info == "" {
+		j.Block = "Lipsește imaginea"
+	}
+	for _, suffix := range []string{".ro", ".ron", ".rum", ".Romanian", ""} {
+		for _, ext := range []string{".srt", ".ass", ".ssa", ".vtt"} {
+			f := stem + suffix + ext
+			if _, e := os.Stat(f); e == nil {
+				j.Tracks[f] = filepath.Base(f)
+				if suffix != "" && !filepath.IsAbs(j.Sub) {
+					j.Sub = f
+				}
+			}
+		}
+	}
+	if j.Sub == "" && len(auto) == 1 {
+		j.Sub = auto[0]
+	}
+	return
+}
+func decode(b []byte, enc string) string {
+	if enc != "1250" && utf8.Valid(b) {
+		return strings.TrimPrefix(string(b), "\ufeff")
+	}
+	assert(enc != "utf8", "Fișierul nu este UTF-8")
+	table := []rune("€�‚�„…†‡�‰Š‹ŚŤŽŹ�‘’“”•–—�™š›śťžź\u00a0ˇ˘Ł¤Ą¦§¨©Ş«¬\u00ad®Ż°±˛ł´µ¶·¸ąş»Ľ˝ľżŔÁÂĂÄĹĆÇČÉĘËĚÍÎĎĐŃŇÓÔŐÖ×ŘŮÚŰÜÝŢßŕáâăäĺćçčéęëěíîďđńňóôőö÷řůúűüýţ˙")
+	var out strings.Builder
+	for _, c := range b {
+		if c < 128 {
+			out.WriteByte(c)
+		} else {
+			out.WriteRune(table[int(c)-128])
+		}
+	}
+	return out.String()
+}
+func run(ctx context.Context, dir string, args ...string) {
+	c := commandContext(ctx, ff, append([]string{"-hide_banner", "-nostdin", "-loglevel", "error", "-progress", "pipe:1"}, args...)...)
+	c.Dir = dir
+	var log strings.Builder
+	c.Stderr = &log
+	pipe, e := c.StdoutPipe()
+	check(e)
+	check(c.Start())
+	scan := bufio.NewScanner(pipe)
+	fps := ""
+	for scan.Scan() {
+		k, v, _ := strings.Cut(scan.Text(), "=")
+		if k == "fps" {
+			fps = v
+		}
+		if k == "out_time" && fps != "" {
+			status(strings.Split(v, ".")[0] + " · " + fps + " fps")
+		}
+	}
+	if e = c.Wait(); e != nil {
+		if ctx.Err() != nil {
+			panic("Oprit")
+		}
+		panic(e.Error() + " " + log.String())
+	}
+}
+
+var safe = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]`)
+
+var validYear = regexp.MustCompile(`^(19|20)[0-9]{2}$`)
+var quality = regexp.MustCompile(`(?i)[. _-]+(480p|720p|1080p|2160p|WEB[ .-]?DL|BluRay|x26[45]|HEVC)\b`)
+
+func sourceTitle(path string) (string, string) {
+	base := filepath.Base(path)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	name := stem
+	year := ""
+	if m := yearRE.FindAllStringSubmatchIndex(name, -1); len(m) > 0 {
+		a := m[len(m)-1]
+		if a[0] > 0 {
+			year = name[a[2]:a[3]]
+			name = name[:a[0]]
+		}
+	}
+	if i := quality.FindStringIndex(name); i != nil && i[0] > 0 {
+		name = name[:i[0]]
+	}
+	name = strings.Trim(strings.Join(strings.Fields(strings.NewReplacer(".", " ", "_", " ").Replace(name)), " "), " -([")
+	if name == "" {
+		name = strings.Trim(stem, " .")
+	}
+	if name == "" {
+		name = "Film"
+	}
+	return name, year
+}
+func repair(j *Job) {
+	n, y := sourceTitle(j.Path)
+	if strings.Trim(safe.ReplaceAllString(j.Name, ""), " .") == "" {
+		j.Name = n
+	}
+	if j.Year == "" {
+		j.Year = y
+	}
+}
+func filename(j Job) string {
+	repair(&j)
+	n := strings.Trim(safe.ReplaceAllString(j.Name, ""), " .")
+	if validYear.MatchString(j.Year) {
+		n += "." + j.Year
+	}
+	return n + ".mp4"
+}
+func subtitleLabel(j Job) string {
+	if j.Sub == "" {
+		return "Fără subtitrare"
+	}
+	if !strings.HasPrefix(j.Sub, "#") {
+		return filepath.Base(j.Sub)
+	}
+	v := strings.ToLower(strings.TrimSpace(j.Tracks[j.Sub]))
+	language := "Pistă integrată"
+	f := strings.Fields(v)
+	if len(f) > 0 {
+		switch f[0] {
+		case "ro", "rum", "ron":
+			language = "Română"
+		case "eng", "en":
+			language = "Engleză"
+		default:
+			language = strings.ToUpper(f[0])
+		}
+	}
+	format := "Text"
+	for _, c := range []string{"subrip", "ass", "ssa", "webvtt", "mov_text"} {
+		if strings.Contains(v, c) {
+			format = strings.ToUpper(c)
+			if c == "subrip" {
+				format = "SRT"
+			}
+			break
+		}
+	}
+	return language + "  ·  " + format + "  ·  " + j.Sub
+}
+func process(ctx context.Context, j Job, preview bool) string {
+	return processSample(ctx, j, preview, "", 0)
+}
+func processSample(ctx context.Context, j Job, preview bool, sample string, seconds float64) string {
+	assert(j.Sub != "" && j.Block == "", "Verifică subtitrarea și sursa")
+	dest := ""
+	if sample != "" {
+		dest = sample
+	} else if !preview {
+		dest = filepath.Join(filepath.Dir(j.Path), "RO HD", filename(j))
+		_, e := os.Stat(dest)
+		assert(os.IsNotExist(e), "Destinația există deja sau e inaccesibilă")
+		check(os.MkdirAll(filepath.Dir(dest), 0755))
+	}
+	dir, e := os.MkdirTemp("", "rohd")
+	check(e)
+	defer os.RemoveAll(dir)
+	args := []string{}
+	if strings.HasPrefix(j.Sub, "#") {
+		args = []string{"-i", j.Path, "-map", "0:" + j.Sub[1:]}
+	} else {
+		b, e := os.ReadFile(j.Sub)
+		check(e)
+		s := decode(b, j.Encoding)
+		assert(!strings.ContainsAny(s, "\x00�"), "Verifică formatul textului. Salvează subtitrarea în UTF-8.")
+		src := "source" + filepath.Ext(j.Sub)
+		check(os.WriteFile(filepath.Join(dir, src), []byte(s), 0600))
+		args = []string{"-i", src}
+	}
+	run(ctx, dir, append(args, "-c:s", "srt", "raw.srt")...)
+	b, e := os.ReadFile(filepath.Join(dir, "raw.srt"))
+	check(e)
+	s := strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț").Replace(string(b))
+	s = regexp.MustCompile(`<[^>]+>|\{[^}]*\}`).ReplaceAllString(s, "")
+	m := regexp.MustCompile(`(?m)^(\d+:\d\d:\d\d,\d+) -->`).FindStringSubmatch(s)
+	assert(m != nil, "Subtitrare goală")
+	vf := renderFilter(dir, s, j.Size, j.Width, j.Height, j.Preset == "turbo")
+	a := []string{"-i", j.Path, "-map", "0:V:0", "-vf", vf}
+	if preview {
+		run(ctx, dir, append(a, "-ss", strings.ReplaceAll(m[1], ",", "."), "-frames:v", "1", "-q:v", "2", "frame.jpg")...)
+		img, e := os.ReadFile(filepath.Join(dir, "frame.jpg"))
+		check(e)
+		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(img)
+	}
+	if sample != "" {
+		a = append(a, "-t", fmt.Sprintf("%.3f", seconds))
+	}
+	tmp := dest + ".partial.mp4"
+	_, e = os.Stat(tmp)
+	assert(os.IsNotExist(e), "Există un export parțial")
+	defer os.Remove(tmp)
+	a = append(a, "-map", "0:a:0?", "-map_metadata", "-1")
+	a = append(a, profileArgs(j)...)
+	a = append(a, "-metadata", "title="+j.Title, "-metadata", "description="+j.Desc, "-metadata", "synopsis="+j.Desc, "-metadata", "date="+j.Year, "-metadata", "genre="+j.Genre, "-metadata", "comment=RO HD", "-n", tmp)
+	run(ctx, dir, a...)
+	_, e = os.Stat(dest)
+	assert(os.IsNotExist(e), "Destinația există deja")
+	check(os.Rename(tmp, dest))
+	return dest
+}
+func metadata(j Job, key string) Job {
+	if key == "" {
+		return wiki(j)
+	}
+	type Movie struct {
+		ID                            int
+		Title, Release_date, Overview string
+		Genres                        []struct{ Name string }
+	}
+	get := func(path string, data any) {
+		req, e := http.NewRequest("GET", "https://api.themoviedb.org/3/"+path, nil)
+		check(e)
+		authTMDB(req, key)
+		c := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		r, e := c.Do(req)
+		assert(e == nil, "TMDB · conexiune indisponibilă")
+		defer r.Body.Close()
+		assert(r.StatusCode == 200, "TMDB · "+r.Status)
+		check(json.NewDecoder(r.Body).Decode(data))
+	}
+	var list struct{ Results []Movie }
+	get("search/movie?language=en-US&query="+url.QueryEscape(j.Name)+"&year="+url.QueryEscape(j.Year), &list)
+	var hits []Movie
+	norm := func(s string) string {
+		return strings.ToLower(strings.Join(strings.Fields(safe.ReplaceAllString(s, "")), " "))
+	}
+	for _, m := range list.Results {
+		if norm(m.Title) == norm(j.Name) && strings.HasPrefix(m.Release_date, j.Year+"-") {
+			hits = append(hits, m)
+		}
+	}
+	assert(len(hits) == 1, "TMDB · verifică titlul englezesc și anul")
+	var ro Movie
+	get(fmt.Sprintf("movie/%d?language=ro-RO", hits[0].ID), &ro)
+	assert(ro.Overview != "", "Lipsește descrierea în română")
+	j.Name = hits[0].Title
+	j.Title = ro.Title
+	j.Desc = ro.Overview
+	j.Genre = ""
+	for _, g := range ro.Genres {
+		if j.Genre != "" {
+			j.Genre += ", "
+		}
+		j.Genre += g.Name
+	}
+	return j
+}
+func api(q Request) any {
+	switch q.Action {
+	case "ready":
+		return ff != "" && probe != ""
+	case "meta":
+		return metadata(q.J, q.Key)
+	case "status":
+		lock.Lock()
+		defer lock.Unlock()
+		return progress
+	case "stop":
+		lock.Lock()
+		defer lock.Unlock()
+		if stop != nil {
+			stop()
+		}
+		return true
+	case "preview", "encode", "benchmark":
+		lock.Lock()
+		if stop != nil {
+			lock.Unlock()
+			panic("O operație este în curs")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		stop = cancel
+		progress = "Pregătire…"
+		lock.Unlock()
+		defer func() { cancel(); lock.Lock(); stop = nil; lock.Unlock() }()
+		if q.Action == "benchmark" {
+			return compareSamples(ctx, q.J, []string{"balanced", "fast", "turbo"})
+		}
+		return process(ctx, q.J, q.Action == "preview")
+	}
+	panic("Cerere invalidă")
+}

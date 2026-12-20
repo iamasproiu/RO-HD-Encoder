@@ -1,0 +1,6 @@
+package main
+
+import "os/exec"
+
+var command = exec.Command
+var commandContext = exec.CommandContext

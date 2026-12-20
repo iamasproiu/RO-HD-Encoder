@@ -1,0 +1,6 @@
+*.exe
+*.zip
+*.rohd
+*.dpapi
+page*.json
+Fonts/

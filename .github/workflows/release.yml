@@ -1,0 +1,33 @@
+name: Windows installer
+on:
+  push:
+    branches: [main]
+    paths: ['VERSION']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build and verify
+        shell: pwsh
+        run: |
+          $v = 'v' + (Get-Content VERSION -Raw).Trim()
+          if ($v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          go test .
+          if ($LASTEXITCODE) { throw 'Tests failed' }
+          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$($v.Substring(1))" -o setup/encoder.exe .
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          go test ./setup
+          if ($LASTEXITCODE) { throw 'Setup tests failed' }
+          go build -trimpath -ldflags "-s -w" -o ROHD-Encoder-Setup.exe ./setup
+          if ($LASTEXITCODE) { throw 'Setup build failed' }
+          gh release create $v ROHD-Encoder-Setup.exe --target $env:GITHUB_SHA --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
