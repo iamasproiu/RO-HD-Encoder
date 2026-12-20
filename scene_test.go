@@ -27,9 +27,9 @@ func TestLayouts(t *testing.T) {
 func TestMissingFields(t *testing.T) {
 	for _, c := range []struct{ path, out string }{
 		{"Interstellar.2014.1080p.mkv", "Interstellar.2014.mp4"},
-		{"Film fără an.mkv", "Film fără an.mp4"},
+		{"Film fără an.mkv", "Film.fără.an.mp4"},
 		{"1917.2019.WEB-DL.mkv", "1917.2019.mp4"},
-		{"Doomsday.AVENGERS.2026.1080p.mkv", "Doomsday AVENGERS.2026.mp4"},
+		{"Doomsday.AVENGERS.2026.1080p.mkv", "Doomsday.AVENGERS.2026.mp4"},
 		{"Dune (2021).mp4", "Dune.2021.mp4"},
 	} {
 		j := Job{Path: c.path, Sub: "#2", Tracks: map[string]string{"#2": "rum  · subrip"}}
@@ -56,7 +56,7 @@ func TestStart(t *testing.T) {
 }
 
 func TestNameStyles(t *testing.T) {
-	for style, want := range map[string]string{"": "Fast & Furious Ăîșț.2014.mp4", "plex": "Fast & Furious Ăîșț (2014).mp4", "dash": "fast-and-furious-aist-2014.mp4", "under": "fast_and_furious_aist_2014.mp4"} {
+	for style, want := range map[string]string{"": "Fast.&.Furious.Ăîșț.2014.mp4", "plex": "Fast & Furious Ăîșț (2014).mp4", "dash": "fast-and-furious-aist-2014.mp4", "under": "fast_and_furious_aist_2014.mp4"} {
 		if got := filename(Job{Path: "x.mkv", Name: "Fast & Furious Ăîșț", Year: "2014", NameStyle: style}); got != want {
 			t.Error(style, got)
 		}

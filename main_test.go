@@ -13,7 +13,7 @@ func TestRO(t *testing.T) {
 	if decode([]byte{0xe3, 0xee, 0xba, 0xfe}, "1250") != "ăîşţ" {
 		t.Fatal("cp1250")
 	}
-	if filename(Job{Name: "Dune: Part Two", Year: "2024"}) != "Dune Part Two.2024.mp4" {
+	if filename(Job{Name: "Dune: Part Two", Year: "2024"}) != "Dune.Part.Two.2024.mp4" {
 		t.Fatal("name")
 	}
 	ff = os.Getenv("FF")
@@ -71,7 +71,7 @@ func TestIntegratedRomanianWithoutTitle(t *testing.T) {
 	j.Year = ""
 	j.Preset = "cpu"
 	out := process(context.Background(), j, false)
-	if filepath.Base(out) != "The Holiday.2006.mp4" {
+	if filepath.Base(out) != "The.Holiday.2006.mp4" {
 		t.Fatal(out)
 	}
 	run(context.Background(), d, "-ss", "0.6", "-i", out, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "frame.gray")

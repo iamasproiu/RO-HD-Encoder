@@ -387,7 +387,7 @@ func layout(s screen) []tile {
 			kind = 3
 		}
 		button(77, x0+cw-160, 144, 144, 32, "Lângă film", icFilm, kind)
-		choice(200, icRename, "Numele fișierului", "Exemplu: "+s.NameExample, []int{24, 25, 26, 27}, []string{"Titlu.2014", "Titlu (2014)", "titlu-2014", "titlu_2014"}, s.NameStyle, 440)
+		choice(200, icRename, "Numele fișierului", "Exemplu: "+s.NameExample, []int{24, 25, 26, 27}, []string{"Titlu.Film.2014", "Titlu (2014)", "titlu-2014", "titlu_2014"}, s.NameStyle, 440)
 		toggle(56, x0, 272, cw, icWarn, "Cere titlu și descriere în română", "Avertizează înainte de export dacă lipsesc", s.Require)
 		section(354, "Servicii online")
 		tmdb := "Inclus în aplicație · poți pune cheia ta"

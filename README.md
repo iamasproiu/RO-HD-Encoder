@@ -18,6 +18,10 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## În lucru (după 0.16.0)
+
+- Numele implicit al fișierului pune punct în loc de spații: „The.Dark.Knight.2008.mp4”.
+
 ## 0.16.0
 
 - Icoane la fiecare opțiune din Setări (viteză, format, rezoluție, mărime, HDR, subtitrare, sunet, foldere, servicii online) și pe butoanele care nu aveau.

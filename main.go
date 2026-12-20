@@ -363,6 +363,8 @@ func styledName(name, year, style string) string {
 		}
 		return b.String()
 	}
+	// Default: a dot wherever there is a space, "The.Dark.Knight.2008".
+	name = strings.Join(strings.Fields(name), ".")
 	if year != "" {
 		return name + "." + year
 	}
