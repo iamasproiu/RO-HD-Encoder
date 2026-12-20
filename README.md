@@ -2,7 +2,9 @@
 
 Windows x64. Instalarea se face pentru utilizatorul curent în LocalAppData/Programs/RO HD Encoder. Închide aplicația înainte de actualizare. Repornește installerul pentru înlocuirea versiunii. Cheia TMDB rămâne în profilul Windows, protejată prin DPAPI. Fără cheie, butonul Caută detalii trimite titlul și anul la Wikipedia RO. Verifică rezultatul înainte de export.
 
-Preseturile folosesc NVENC P3 și P1, CQ 22, H.264, audio AAC și subtitrare imprimată. CPU folosește x264 veryfast. Font implicit Segoe UI. Dacă deții fontul original, îl poți pune în Fonts/Netflix Sans Medium.otf lângă executabil după instalare.
+Preseturile folosesc NVENC P3 și P1, CQ 22, H.264, audio AAC și subtitrare imprimată. CPU folosește x264 veryfast.
+
+Fontul subtitrării: aplicația caută singură Netflix Sans instalat în Windows (pentru toți utilizatorii sau doar pentru contul tău) și îl folosește la fiecare film encodat, preferând greutatea Medium. Fontul nu este inclus în aplicație: este proprietatea Netflix. Poți pune și un fișier .otf sau .ttf Netflix Sans în folderul Fonts lângă executabil. Fără el, subtitrarea folosește Segoe UI. Fontul găsit apare în Setări și în bara de jos.
 
 ## Publicare
 
@@ -15,6 +17,14 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
     go build -ldflags "-s -w" -o ROHD-Encoder-Setup.exe ./setup
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
+
+## 0.10.0
+
+Subtitrarea folosește automat Netflix Sans instalat în Windows.
+
+Encodare mai rapidă: presetările NVENC decodează pe GPU (NVDEC, cu revenire automată pe CPU pentru codecuri nesuportate), sunetul AAC stereo se copiază fără reencodare în toate presetările, sursele peste 1080p se scalează la 1920×1080 înainte de subtitrare, iar previzualizarea caută direct la prima replică. Echilibrat și Rapid folosesc tune HQ cu adaptive quantization pentru mai puțin banding în scene întunecate.
+
+Interfață optimizată pentru Windows 10 și 11: claritate la orice scalare de ecran (125 %, 150 %, 200 %, monitoare diferite), colțuri netede, Segoe UI Variable pe Windows 11, bară de titlu în culorile aplicației și controale Windows moderne. Iconița din bara de titlu, taskbar și Explorer este randată din SVG la fiecare dimensiune.
 
 ## 0.9.0
 

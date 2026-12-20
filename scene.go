@@ -29,7 +29,7 @@ type screen struct {
 	Embedded, Done                                        bool
 	Page, Focus, Hover, Count, First, Ready, Preset, Size int
 	Busy, Running, Require, HasSub                        bool
-	Status, Info, Source                                  string
+	Status, Info, Source, Font                            string
 	Rows                                                  []row
 	Percent                                               int
 }
@@ -189,7 +189,7 @@ func layout(s screen) []tile {
 		}
 		if !s.Running {
 			left(30, 556, 636, 17, white, title)
-			left(30, 583, 630, 14, subtle, []string{"NVENC echilibrat", "NVENC rapid", "CPU x264", "NVENC Turbo P1"}[s.Preset]+"    ·    MP4    ·    H.264    ·    AAC stereo")
+			left(30, 583, 630, 14, subtle, []string{"NVENC echilibrat", "NVENC rapid", "CPU x264", "NVENC Turbo P1"}[s.Preset]+"   ·   H.264   ·   AAC   ·   "+fontLabel(s.Font))
 		} else {
 
 			labels := []string{"Progres", "Timp scurs", "Timp rămas estimat", "Final estimat", "Viteză"}
@@ -233,7 +233,7 @@ func layout(s screen) []tile {
 			for i, v := range []string{"Echilibrat P3", "Rapid P1", "CPU x264", "Turbo P1"} {
 				button([]int{50, 51, 52, 61}[i], 88+i*195, 200, 187, 44, v, s.Preset == i)
 			}
-			left(88, 270, 500, 16, subtle, "Dimensiunea subtitrării")
+			left(88, 270, 772, 16, subtle, "Dimensiunea subtitrării   ·   Font: "+fontLabel(s.Font))
 			for i, v := range []string{"Medie", "Mică", "Mare"} {
 				button(53+i, 88+i*262, 306, 248, 44, v, s.Size == i)
 			}
@@ -276,4 +276,11 @@ func layout(s screen) []tile {
 		}
 	}
 	return a
+}
+
+func fontLabel(f string) string {
+	if f == "" {
+		return fallbackFace
+	}
+	return f
 }

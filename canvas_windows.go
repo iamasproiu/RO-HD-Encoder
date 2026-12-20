@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"unsafe"
 )
 
 var page, hover, focus, percent int
@@ -31,7 +32,7 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus}
 	if selected >= 0 {
 		j := queue[selected]
 		s.First = selected / 5 * 5
@@ -83,36 +84,51 @@ func state() screen {
 	}
 	return s
 }
+
+var dibDC, dib H
+var dibBits unsafe.Pointer
+var dibW, dibH int
+
+// canvas paints the whole window into a DIB: shapes are drawn with
+// anti-aliasing in Go, text with ClearType by GDI, then one copy to screen.
 func canvas(h H) {
 	var ps [12]uint64
 	dc := w("BeginPaint", h, ptr(&ps))
 	defer w("EndPaint", h, ptr(&ps))
-	mem := call(g, "CreateCompatibleDC", dc)
-	bmp := call(g, "CreateCompatibleBitmap", dc, 950, 630)
-	orig := call(g, "SelectObject", mem, bmp)
-	call(g, "SetBkMode", mem, 1)
-	call(g, "SelectObject", mem, call(g, "GetStockObject", 8))
+	W, Ht := px(950), px(630)
+	if dib == 0 || dibW != W || dibH != Ht {
+		if dib != 0 {
+			call(g, "DeleteDC", dibDC)
+			call(g, "DeleteObject", dib)
+		}
+		info := [10]uint32{40, uint32(W), uint32(-Ht), 32<<16 | 1}
+		dibDC = call(g, "CreateCompatibleDC", dc)
+		dib = call(g, "CreateDIBSection", dc, ptr(&info), 0, ptr(&dibBits), 0, 0)
+		if dib == 0 || dibBits == nil {
+			call(g, "DeleteDC", dibDC)
+			dib, dibDC = 0, 0
+			return
+		}
+		call(g, "SelectObject", dibDC, dib)
+		call(g, "SetBkMode", dibDC, 1)
+		dibW, dibH = W, Ht
+	}
+	buf := surfaceBuf{unsafe.Slice((*byte)(dibBits), W*Ht*4), W, Ht}
+	mem := dibDC
 	zones = layout(state())
 	for _, q := range zones {
-		x, y, ww, hh := H(q.X), H(q.Y), H(q.W), H(q.H)
-		if ww == 0 {
+		if q.W == 0 {
 			continue
 		}
 		if q.R < 0 {
-			drawBrand(mem, x, y)
+			call(g, "GdiFlush")
+			size := px(q.W)
+			buf.blend(brandIcon(size), size, size, px(q.X), px(q.Y))
 			continue
 		}
 		if q.Size == 0 {
-			b := brush(H(q.Color))
-			r := rect{int32(x), int32(y), int32(x + ww), int32(y + hh)}
-			if q.R == 0 {
-				w("FillRect", mem, ptr(&r), b)
-			} else {
-				prev := call(g, "SelectObject", mem, b)
-				call(g, "RoundRect", mem, x, y, x+ww, y+hh, H(q.R*2), H(q.R*2))
-				call(g, "SelectObject", mem, prev)
-			}
-			call(g, "DeleteObject", b)
+			call(g, "GdiFlush")
+			buf.fillRound(float64(q.X)*scale, float64(q.Y)*scale, float64(q.W)*scale, float64(q.H)*scale, float64(q.R)*scale, uint32(q.Color))
 			continue
 		}
 		if q.Text == "" {
@@ -123,22 +139,46 @@ func canvas(h H) {
 			if q.Size >= 17 || q.Size == 15 {
 				weight = 600
 			}
-			fonts[q.Size] = makefont(H(q.Size), weight)
+			fonts[q.Size] = makefont(H(px(q.Size)), weight)
 		}
 		call(g, "SelectObject", mem, fonts[q.Size])
 		call(g, "SetTextColor", mem, rgb(H(q.Color)))
-		r := rect{int32(x), int32(y), int32(x + ww), int32(y + hh)}
+		r := rect{int32(px(q.X)), int32(px(q.Y)), int32(px(q.X + q.W)), int32(px(q.Y + q.H))}
 		v := syscall.StringToUTF16(strings.ReplaceAll(q.Text, "\x00", ""))
 		w("DrawTextW", mem, ptr(&v[0]), H(len(v)-1), ptr(&r), 0x8824|H(q.Align))
 		runtime.KeepAlive(v)
 	}
-	call(g, "BitBlt", dc, 0, 0, 950, 630, mem, 0, 0, 0xcc0020)
-	call(g, "SelectObject", mem, orig)
-	call(g, "DeleteObject", bmp)
-	call(g, "DeleteDC", mem)
+	call(g, "GdiFlush")
+	call(g, "BitBlt", dc, 0, 0, H(W), H(Ht), mem, 0, 0, 0xcc0020)
+}
+
+// rescale follows Windows when the window moves to a monitor with another
+// scale or the user changes the display scale.
+func rescale(newDPI H, suggested *rect) {
+	scale = float64(newDPI) / 96
+	for k, f := range fonts {
+		call(g, "DeleteObject", f)
+		delete(fonts, k)
+	}
+	old := font
+	font = makefont(H(px(16)), 400)
+	for h, r := range placed {
+		w("MoveWindow", h, H(px(r[0])), H(px(r[1])), H(px(r[2])), H(px(r[3])), 0)
+		msg(h, 0x30, font, 0)
+	}
+	for _, id := range []int{10, 11, 12, 13, 14, 20} {
+		msg(ui[id], 0xd3, 3, H(px(7))|H(px(7))<<16)
+	}
+	call(g, "DeleteObject", old)
+	brandCache = map[int][]byte{}
+	if suggested != nil {
+		w("SetWindowPos", win, 0, H(suggested.L), H(suggested.T), H(suggested.R-suggested.L), H(suggested.B-suggested.T), 0x14)
+	}
+	setIcons(win)
+	redraw()
 }
 func hit(b H) int {
-	x, y := int(int16(b)), int(int16(b>>16))
+	x, y := unpx(int(int16(b))), unpx(int(int16(b>>16)))
 	for _, q := range zones {
 		if q.ID > 0 && x >= q.X && x < q.X+q.W && y >= q.Y && y < q.Y+q.H {
 			return q.ID
@@ -338,6 +378,7 @@ func subtitleMenu() {
 	if page == 2 {
 		pt = [2]int32{68, 558}
 	}
+	pt = [2]int32{int32(px(int(pt[0]))), int32(px(int(pt[1])))}
 	w("ClientToScreen", win, ptr(&pt))
 	res := int(w("TrackPopupMenu", menu, 0x182, H(pt[0]), H(pt[1]), 0, win, 0))
 	if res == 1 {

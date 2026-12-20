@@ -54,11 +54,12 @@ func styledFilter(dir, s, size string, width, height int) string {
 func renderFilter(dir, s, size string, width, height int, turbo bool) string {
 	fontdir := filepath.Join(dir, "fonts")
 	check(os.MkdirAll(fontdir, 0700))
-	face := "Segoe UI"
-	if exe, e := os.Executable(); e == nil {
-		if b, e := os.ReadFile(filepath.Join(filepath.Dir(exe), "Fonts", "Netflix Sans Medium.otf")); e == nil {
-			check(os.WriteFile(filepath.Join(fontdir, "Medium.otf"), b, 0600))
-			face = "Netflix Sans Medium"
+	sf := subtitleFont()
+	face := fallbackFace
+	if sf.Path != "" {
+		if b, e := os.ReadFile(sf.Path); e == nil {
+			check(os.WriteFile(filepath.Join(fontdir, "subtitle"+strings.ToLower(filepath.Ext(sf.Path))), b, 0600))
+			face = strings.ReplaceAll(sf.Face, ",", " ")
 		}
 	}
 	fs := map[string]int{"S": 54, "M": 62, "L": 70}[size]

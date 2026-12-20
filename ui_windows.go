@@ -46,12 +46,16 @@ func alert(s string) {
 	runtime.KeepAlive(t)
 }
 
-var win, inst, font, headline, back, panel, logo H
+var win, inst, font, back, panel, logo H
 var ui = map[int]H{}
+
+// placed keeps each child control's position at 100 % for rescale.
+var placed = map[H][4]int{}
 
 func ctrl(id int, cl, s string, style H, x, y, width, height int) H {
 	c, t := str(cl), str(s)
-	h := w("CreateWindowExW", 0, ptr(c), ptr(t), style|0x50000000, H(x), H(y), H(width), H(height), win, H(id), inst, 0)
+	h := w("CreateWindowExW", 0, ptr(c), ptr(t), style|0x50000000, H(px(x)), H(px(y)), H(px(width)), H(px(height)), win, H(id), inst, 0)
+	placed[h] = [4]int{x, y, width, height}
 	runtime.KeepAlive(c)
 	runtime.KeepAlive(t)
 	if id != 0 {
@@ -62,7 +66,7 @@ func ctrl(id int, cl, s string, style H, x, y, width, height int) H {
 }
 func edit(id int, x, y, width, height int, extra H) {
 	ctrl(id, "EDIT", "", 0x10000|extra, x, y, width, height)
-	msg(ui[id], 0xd3, 3, 7|(7<<16))
+	msg(ui[id], 0xd3, 3, H(px(7))|H(px(7))<<16)
 }
 func combo(id int, x, y, width int, choices ...string) {
 	h := ctrl(id, "COMBOBOX", "", 0x211003, x, y, width, 300)
@@ -501,9 +505,38 @@ type rect struct{ L, T, R, B int32 }
 
 func rgb(hex H) H   { return hex>>16 | hex&0xff00 | (hex&255)<<16 }
 func brush(hex H) H { return call(g, "CreateSolidBrush", rgb(hex)) }
-func makefont(px, weight H) H {
-	p := str("Segoe UI")
-	v := call(g, "CreateFontW", 0-px, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
+
+var faces = map[bool]string{}
+
+// uiFace prefers Segoe UI Variable (Windows 11) and falls back to Segoe UI.
+func uiFace(display bool) string {
+	if f, ok := faces[display]; ok {
+		return f
+	}
+	want := "Segoe UI Variable Text"
+	if display {
+		want = "Segoe UI Variable Display"
+	}
+	f := "Segoe UI"
+	p := str(want)
+	probe := call(g, "CreateFontW", ^H(15), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
+	runtime.KeepAlive(p)
+	dc := w("GetDC", 0)
+	prev := call(g, "SelectObject", dc, probe)
+	buf := make([]uint16, 64)
+	call(g, "GetTextFaceW", dc, 64, ptr(&buf[0]))
+	call(g, "SelectObject", dc, prev)
+	w("ReleaseDC", 0, dc)
+	call(g, "DeleteObject", probe)
+	if syscall.UTF16ToString(buf) == want {
+		f = want
+	}
+	faces[display] = f
+	return f
+}
+func makefont(size, weight H) H {
+	p := str(uiFace(size >= H(px(20))))
+	v := call(g, "CreateFontW", 0-size, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, ptr(p))
 	runtime.KeepAlive(p)
 	return v
 }
@@ -560,6 +593,13 @@ func proc(h, m, a, b H) H {
 		}
 		call(g, "SetBkColor", a, rgb(field))
 		return panel
+	case 0x2e0:
+		if h == win && win != 0 {
+			var r rect
+			call(syscall.NewLazyDLL("kernel32.dll"), "RtlMoveMemory", ptr(&r), b, 16)
+			rescale(a&0xffff, &r)
+		}
+		return 0
 	case 0x8031:
 		(<-events)()
 		return 0
@@ -619,34 +659,50 @@ func register(name string, fn func(H, H, H, H) H) *uint16 {
 	runtime.KeepAlive(c)
 	return p
 }
+
+// create opens a window with a client area of width × height device pixels,
+// centred on the screen's work area.
 func create(name *uint16, title string, parent H, width, height int) H {
 	p := str(title)
 	style := H(0x2ca0000)
-	r := rect{R: int32(width), B: int32(height)}
-	w("AdjustWindowRect", ptr(&r), style, 0)
-	width = int(r.R - r.L)
-	height = int(r.B - r.T)
-	h := w("CreateWindowExW", 0, ptr(name), ptr(p), style, (w("GetSystemMetrics", 0)-H(width))/2, (w("GetSystemMetrics", 1)-H(height))/2, H(width), H(height), parent, 0, inst, 0)
+	width, height = adjust(style, width, height)
+	var area rect
+	w("SystemParametersInfoW", 0x30, 0, ptr(&area), 0)
+	x := int(area.L) + max(0, (int(area.R-area.L)-width)/2)
+	y := int(area.T) + max(0, (int(area.B-area.T)-height)/2)
+	h := w("CreateWindowExW", 0, ptr(name), ptr(p), style, H(x), H(y), H(width), H(height), parent, 0, inst, 0)
 	runtime.KeepAlive(p)
 	runtime.KeepAlive(name)
-	dark := uint32(1)
-	call(syscall.NewLazyDLL("dwmapi.dll"), "DwmSetWindowAttribute", h, 20, ptr(&dark), 4)
+	styleWindow(h)
+	setIcons(h)
 	return h
 }
 func main() {
 	runtime.LockOSThread()
 	inst = call(syscall.NewLazyDLL("kernel32.dll"), "GetModuleHandleW", 0)
-	logo = w("LoadImageW", inst, 1, 1, 64, 64, 0)
+	enableDPI()
+	logo = w("LoadImageW", inst, 1, 1, 0, 0, 0x40)
 	back = brush(bg)
 	panel = brush(field)
-	font = makefont(16, 400)
-	headline = makefont(25, 650)
-	win = create(register("ROHDEncoderMain", proc), "RO HD Encoder   •   "+version, 0, 950, 630)
+	font = makefont(H(px(16)), 400)
+	win = create(register("ROHDEncoderMain", proc), "RO HD Encoder   •   "+version, 0, px(950), px(630))
 	if win == 0 {
 		alert("Fereastra nu a putut fi creată.")
 		return
 	}
 	previewClass = register("ROHDFrame", previewProc)
+	// Find Netflix Sans without delaying the first paint.
+	go func() {
+		f := subtitleFont()
+		events <- func() {
+			fontStatus = f.Face
+			if f.Path != "" {
+				fontStatus += " (" + f.Where + ")"
+			}
+			redraw()
+		}
+		w("PostMessageW", win, 0x8031, 0, 0)
+	}()
 	initUI()
 	loadKey()
 	loadPreferences()
@@ -668,6 +724,7 @@ func main() {
 	}
 }
 
+var fontStatus string
 var previewClass *uint16
 var pixels []byte
 var bitmap [10]uint32
@@ -694,10 +751,10 @@ func openImage(data []byte) {
 		}
 	}
 	bitmap = [10]uint32{40, uint32(x), uint32(-y), 32<<16 | 1}
-	pw = H(min(x, 920))
+	pw = H(min(x, px(920)))
 	ph = pw * H(y) / H(x)
-	if ph > 540 {
-		ph = 540
+	if ph > H(px(540)) {
+		ph = H(px(540))
 		pw = ph * H(x) / H(y)
 	}
 	photo = create(previewClass, "RO HD   /   Prima replică", win, int(pw), int(ph))

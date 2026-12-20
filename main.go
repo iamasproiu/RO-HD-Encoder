@@ -296,13 +296,17 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	m := regexp.MustCompile(`(?m)^(\d+:\d\d:\d\d,\d+) -->`).FindStringSubmatch(s)
 	assert(m != nil, "Subtitrare goală")
 	vf := renderFilter(dir, s, j.Size, j.Width, j.Height, j.Preset == "turbo")
+	vf = scaleFilter(j.Width, j.Height) + vf
 	a := []string{"-i", j.Path, "-map", "0:V:0", "-vf", vf}
 	if preview {
-		run(ctx, dir, append(a, "-ss", strings.ReplaceAll(m[1], ",", "."), "-frames:v", "1", "-q:v", "2", "frame.jpg")...)
+		// Seek on the input (fast), keep the source timestamps for the ASS timing.
+		at := strings.ReplaceAll(m[1], ",", ".")
+		run(ctx, dir, append([]string{"-ss", at, "-copyts"}, append(a, "-frames:v", "1", "-q:v", "2", "frame.jpg")...)...)
 		img, e := os.ReadFile(filepath.Join(dir, "frame.jpg"))
 		check(e)
 		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(img)
 	}
+	hw := decodeArgs(j)
 	if sample != "" {
 		a = append(a, "-t", fmt.Sprintf("%.3f", seconds))
 	}
@@ -313,7 +317,20 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	a = append(a, "-map", "0:a:0?", "-map_metadata", "-1")
 	a = append(a, profileArgs(j)...)
 	a = append(a, "-metadata", "title="+j.Title, "-metadata", "description="+j.Desc, "-metadata", "synopsis="+j.Desc, "-metadata", "date="+j.Year, "-metadata", "genre="+j.Genre, "-metadata", "comment=RO HD", "-n", tmp)
-	run(ctx, dir, a...)
+	func() {
+		defer func() {
+			// GPU decoding unavailable for this file or driver: decode on the CPU.
+			if x := recover(); x != nil {
+				if len(hw) == 0 || ctx.Err() != nil {
+					panic(x)
+				}
+				os.Remove(tmp)
+				status("Decodare pe CPU…")
+				run(ctx, dir, a...)
+			}
+		}()
+		run(ctx, dir, append(hw, a...)...)
+	}()
 	_, e = os.Stat(dest)
 	assert(os.IsNotExist(e), "Destinația există deja")
 	check(os.Rename(tmp, dest))

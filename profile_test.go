@@ -33,3 +33,26 @@ func TestTurbo(t *testing.T) {
 		t.Fatal("missing subtitle")
 	}
 }
+
+func TestFourKToHD(t *testing.T) {
+	if scaleFilter(1920, 800) != "" || !strings.HasPrefix(scaleFilter(3840, 1600), "scale=") {
+		t.Fatal("scale")
+	}
+	if strings.Contains(strings.Join(decodeArgs(Job{Preset: "cpu"}), " "), "cuda") || !strings.Contains(strings.Join(decodeArgs(Job{Preset: "turbo"}), " "), "cuda") {
+		t.Fatal("decode")
+	}
+	ff, probe = os.Getenv("FF"), os.Getenv("FP")
+	if ff == "" {
+		t.Skip()
+	}
+	d := t.TempDir()
+	v := filepath.Join(d, "Big.2024.mkv")
+	run(context.Background(), d, "-f", "lavfi", "-i", "color=c=black:s=3840x1600:d=1", "-c:v", "libx264", "-preset", "ultrafast", v)
+	check(os.WriteFile(filepath.Join(d, "Big.2024.ro.srt"), []byte("1\n00:00:00,100 --> 00:00:00,900\nȘi mâine.\n"), 0600))
+	j := scan(v)
+	j.Preset = "cpu"
+	out := process(context.Background(), j, false)
+	if !strings.HasPrefix(scan(out).Info, "1920 × 800") {
+		t.Fatal(scan(out).Info)
+	}
+}
