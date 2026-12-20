@@ -16,7 +16,10 @@ type preferences struct {
 	Preset, Size  int
 	Require, Wiki bool
 	Auto          *bool // since 0.11: automatic lookup, on unless turned off
+	Codec         int   // 0 H.264, 1 H.265
 }
+
+var codec int
 
 func prefsFile() string { return filepath.Join(filepath.Dir(vault), "settings.json") }
 func loadPreferences() {
@@ -33,13 +36,16 @@ func loadPreferences() {
 	if p.Require {
 		msg(ui[19], 0xf1, 1, 0)
 	}
+	if p.Codec == 1 {
+		codec = 1
+	}
 	if p.Auto != nil {
 		autoWiki = *p.Auto
 	}
 }
 func savePreferences() bool {
 	auto := autoWiki
-	b, _ := json.Marshal(preferences{choice(17), choice(18), msg(ui[19], 0xf0, 0, 0) == 1, autoWiki, &auto})
+	b, _ := json.Marshal(preferences{choice(17), choice(18), msg(ui[19], 0xf0, 0, 0) == 1, autoWiki, &auto, codec})
 	if vault == "" || os.MkdirAll(filepath.Dir(vault), 0700) != nil || os.WriteFile(prefsFile(), b, 0600) != nil {
 		alert("Nu am putut salva preferințele.")
 		return false
@@ -49,6 +55,7 @@ func savePreferences() bool {
 func startBenchmark(source *item) {
 	sample := *source
 	sample.Size = []string{"M", "S", "L"}[choice(18)]
+	sample.Codec = []string{"h264", "hevc"}[codec]
 	job := sample.Job
 	sample.Duration = min(sample.Duration, 60.0)
 	testingSpeed = true

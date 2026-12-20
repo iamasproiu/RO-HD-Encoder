@@ -30,6 +30,9 @@ type Job struct {
 	Duration                                                          float64
 	Tracks                                                            map[string]string
 	Info, Block                                                       string
+	Codec, Poster                                                     string  // "hevc" for H.265; TMDB poster URL
+	Offset                                                            float64 // subtitle shift in seconds
+	Cue                                                               int     // preview: cue number (0 = first)
 }
 type Request struct {
 	Action, Key string
@@ -293,18 +296,28 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	check(e)
 	s := strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț").Replace(string(b))
 	s = regexp.MustCompile(`<[^>]+>|\{[^}]*\}`).ReplaceAllString(s, "")
-	m := regexp.MustCompile(`(?m)^(\d+:\d\d:\d\d,\d+) -->`).FindStringSubmatch(s)
-	assert(m != nil, "Subtitrare goală")
+	s = shiftSRT(s, j.Offset)
+	starts, _ := cueTimes(s)
+	assert(len(starts) > 0, "Subtitrare goală")
 	vf := renderFilter(dir, s, j.Size, j.Width, j.Height, j.Preset == "turbo")
 	vf = scaleFilter(j.Width, j.Height) + vf
-	a := []string{"-i", j.Path, "-map", "0:V:0", "-vf", vf}
+	a := []string{"-i", j.Path}
+	poster := ""
+	if !preview && sample == "" && j.Poster != "" {
+		poster = posterFetcher(j.Poster, filepath.Join(dir, "poster.jpg"))
+	}
+	if poster != "" {
+		a = append(a, "-i", "poster.jpg")
+	}
+	a = append(a, "-map", "0:V:0", "-filter:v:0", vf)
 	if preview {
 		// Seek on the input (fast), keep the source timestamps for the ASS timing.
-		at := strings.ReplaceAll(m[1], ",", ".")
+		k := ((j.Cue % len(starts)) + len(starts)) % len(starts)
+		at := fmt.Sprintf("%.3f", starts[k]+0.05)
 		run(ctx, dir, append([]string{"-ss", at, "-copyts"}, append(a, "-frames:v", "1", "-q:v", "2", "frame.jpg")...)...)
 		img, e := os.ReadFile(filepath.Join(dir, "frame.jpg"))
 		check(e)
-		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(img)
+		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(img) + fmt.Sprintf("\n%d/%d/%s", k+1, len(starts), hhmmss(int(starts[k])))
 	}
 	hw := decodeArgs(j)
 	if sample != "" {
@@ -316,6 +329,9 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	defer os.Remove(tmp)
 	a = append(a, "-map", "0:a:0?", "-map_metadata", "-1")
 	a = append(a, profileArgs(j)...)
+	if poster != "" {
+		a = append(a, "-map", "1:v:0", "-c:v:1", "copy", "-disposition:v:1", "attached_pic")
+	}
 	a = append(a, "-metadata", "title="+j.Title, "-metadata", "description="+j.Desc, "-metadata", "synopsis="+j.Desc, "-metadata", "date="+j.Year, "-metadata", "genre="+j.Genre, "-metadata", "comment=RO HD", "-n", tmp)
 	func() {
 		defer func() {
@@ -343,6 +359,7 @@ func metadata(j Job, key string) Job {
 	type Movie struct {
 		ID                            int
 		Title, Release_date, Overview string
+		Poster_path                   string
 		Genres                        []struct{ Name string }
 	}
 	get := func(path string, data any) {
@@ -374,6 +391,9 @@ func metadata(j Job, key string) Job {
 	j.Name = hits[0].Title
 	j.Title = ro.Title
 	j.Desc = ro.Overview
+	if p := first(ro.Poster_path, hits[0].Poster_path); strings.HasPrefix(p, "/") {
+		j.Poster = "https://image.tmdb.org/t/p/w780" + p
+	}
 	j.Genre = ""
 	for _, g := range ro.Genres {
 		if j.Genre != "" {

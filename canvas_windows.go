@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -32,7 +33,7 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0)}
 	if selected >= 0 {
 		j := queue[selected]
 		s.First = selected / perPage * perPage
@@ -50,6 +51,7 @@ func state() screen {
 			s.Runtime = "Necunoscută"
 		}
 		s.Done = j.done
+		s.Offset = offsetLabel(j.Offset)
 		s.Block = j.Block
 		if j.Block != "" {
 			s.Info = j.Block
@@ -60,11 +62,17 @@ func state() screen {
 		} else if s.Info == "" && j.Year == "" {
 			s.Info = "An necunoscut. Îl poți adăuga în Detalii."
 		}
+		if s.Info == "" && j.Sub != "" {
+			s.Info = cachedSync(j.Job)
+		}
 		if j.done {
 			s.Info = "Salvat în RO HD   ·   Durată: " + j.elapsed
 		}
 	}
 	for i, j := range queue {
+		if j.done {
+			s.DoneCount++
+		}
 		why := reason(j)
 		ready := why == ""
 		if ready {
@@ -96,6 +104,30 @@ var dibW, dibH int
 
 // canvas paints the whole window into a DIB: shapes are drawn with
 // anti-aliasing in Go, text with ClearType by GDI, then one copy to screen.
+func offsetLabel(v float64) string {
+	if v == 0 {
+		return "0 s"
+	}
+	return strings.ReplaceAll(fmt.Sprintf("%+.1f s", v), ".", ",")
+}
+
+var syncCache = map[string]string{}
+
+// cachedSync checks an external subtitle against the film length once per
+// file, encoding and offset.
+func cachedSync(j Job) string {
+	if strings.HasPrefix(j.Sub, "#") {
+		return ""
+	}
+	k := fmt.Sprint(j.Sub, j.Encoding, j.Offset, j.Duration)
+	if v, ok := syncCache[k]; ok {
+		return v
+	}
+	v := syncWarning(subtitleText(j), j.Duration, j.Offset)
+	syncCache[k] = v
+	return v
+}
+
 func canvas(h H) {
 	var ps [12]uint64
 	dc := w("BeginPaint", h, ptr(&ps))
@@ -200,7 +232,7 @@ func hit(b H) int {
 	return 0
 }
 func click(id int) {
-	if id == 0 || busy && id != 30 {
+	if id == 0 || busy && id != 30 && id != 68 {
 		return
 	}
 	save()
@@ -244,8 +276,38 @@ func click(id int) {
 		startBenchmark(queue[selected])
 	case id == 61:
 		msg(ui[17], 0x14e, 3, 0)
+	case id == 58 && updateTag != "":
+		installUpdate()
 	case id == 58:
 		async(checkUpdates)
+	case id == 70 || id == 71:
+		codec = id - 70
+	case id == 68:
+		shutdownAfter = !shutdownAfter
+	case id == 69:
+		kept := queue[:0]
+		for _, j := range queue {
+			if !j.done {
+				kept = append(kept, j)
+			}
+		}
+		queue = kept
+		show(min(len(queue)-1, max(0, selected)))
+		refresh()
+	case id == 67 && selected >= 0:
+		j := queue[selected]
+		revealFile(filepath.Join(filepath.Dir(j.Path), "RO HD", filename(j.Job)))
+	case (id == 62 || id == 63 || id == 64) && selected >= 0:
+		j := queue[selected]
+		switch id {
+		case 62:
+			j.Offset -= 0.5
+		case 63:
+			j.Offset += 0.5
+		default:
+			j.Offset = 0
+		}
+		refresh()
 	case id == 57:
 		put(ui[20], "")
 		applyKey()
@@ -284,6 +346,17 @@ func initUI() {
 	switchPage(0)
 }
 func keyboard(key H) bool {
+	if photo != 0 && w("GetForegroundWindow") == photo {
+		switch key {
+		case 37, 39, 33, 34:
+			previewStep(map[H]int{37: -1, 39: 1, 33: -25, 34: 25}[key])
+			return true
+		case 27:
+			w("DestroyWindow", photo)
+			return true
+		}
+		return false
+	}
 	if busy {
 		return false
 	}

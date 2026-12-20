@@ -132,6 +132,7 @@ func async(work func() func()) {
 				if finish != nil {
 					finish()
 				}
+				flushPending()
 			}
 			w("PostMessageW", win, 0x8031, 0, 0)
 		}()
@@ -212,7 +213,7 @@ func show(i int) {
 	msg(ui[16], 0x14e, H(map[string]int{"utf8": 1, "1250": 2}[j.Encoding]), 0)
 	put(ui[32], j.Info+"   "+j.note)
 }
-func refresh() { redraw() }
+func refresh() { saveQueue(); redraw() }
 func meta(j *item, key string) {
 	defer func() {
 		if e := recover(); e != nil {
@@ -363,6 +364,10 @@ func execute(j *item, preview bool) {
 	status("Pregătire…")
 	j.Preset = []string{"balanced", "fast", "cpu", "turbo"}[choice(17)]
 	j.Size = []string{"M", "S", "L"}[choice(18)]
+	j.Codec = []string{"h264", "hevc"}[codec]
+	if preview {
+		previewItem = j
+	}
 	async(func() (finish func()) {
 		var result, err string
 		defer func() {
@@ -373,15 +378,20 @@ func execute(j *item, preview bool) {
 				current = nil
 				if err != "" {
 					j.note = err
+					if !preview {
+						runFailed++
+					}
 					if !halt {
 						alert(err)
 					}
 				} else if preview {
-					b, e := base64.StdEncoding.DecodeString(strings.TrimPrefix(result, "data:image/jpeg;base64,"))
+					img, info, _ := strings.Cut(result, "\n")
+					b, e := base64.StdEncoding.DecodeString(strings.TrimPrefix(img, "data:image/jpeg;base64,"))
 					if e == nil {
-						openImage(b)
+						openImage(b, info)
 					}
 				} else {
+					runDone++
 					j.done = true
 					j.elapsed = hhmmss(int(time.Since(startTime).Seconds()))
 					j.note = result
@@ -417,6 +427,37 @@ func advance() {
 	}
 	allowMissing = false
 	refresh()
+	if runDone+runFailed > 0 {
+		text := fmt.Sprintf("%d filme salvate în folderul RO HD.", runDone)
+		if runDone == 1 {
+			text = "Filmul a fost salvat în folderul RO HD."
+		}
+		if runFailed > 0 {
+			text += fmt.Sprintf(" %d cu erori.", runFailed)
+		}
+		notify("Export finalizat", text)
+		taskbarProgress(-1)
+		ok := runDone > 0
+		runDone, runFailed = 0, 0
+		if shutdownAfter && ok {
+			shutdownAfter = false
+			redraw()
+			shutdownPC()
+		}
+	}
+}
+
+var runDone, runFailed int
+var previewItem *item
+
+// previewStep moves the preview window to another cue (arrows, PageUp/Down).
+func previewStep(d int) {
+	if busy || previewItem == nil {
+		return
+	}
+	previewItem.Cue += d
+	halt = false
+	execute(previewItem, true)
 }
 func action(id, code int) {
 	if id >= 10 && id <= 20 && id != 15 {
@@ -647,9 +688,17 @@ func proc(h, m, a, b H) H {
 				counter.Percent = 0
 			}
 			percent = counter.Percent
+			if !previewing {
+				taskbarProgress(percent)
+			}
 			redraw()
+		} else {
+			taskbarProgress(-1)
 		}
 		return 0
+	case 0x4a:
+		openPaths(receiveFiles(b))
+		return 1
 	case 0x233:
 		n := call(sh, "DragQueryFileW", a, 0xffffffff, 0, 0)
 		var paths []string
@@ -659,8 +708,8 @@ func proc(h, m, a, b H) H {
 			paths = append(paths, syscall.UTF16ToString(buf))
 		}
 		call(sh, "DragFinish", a)
-		if !busy && (page == 0 || page == 2 && len(paths) == 1 && isSub(paths[0])) {
-			importFiles(paths)
+		if page == 0 || page == 2 && len(paths) == 1 && isSub(paths[0]) {
+			openPaths(paths)
 		}
 		return 0
 	case 16:
@@ -668,7 +717,10 @@ func proc(h, m, a, b H) H {
 			alert("Așteaptă finalizarea operației sau apasă Oprește.")
 			return 0
 		}
+		save()
+		saveQueue()
 	case 2:
+		removeTray()
 		w("PostQuitMessage", 0)
 		return 0
 	}
@@ -711,6 +763,9 @@ func create(name *uint16, title string, parent H, width, height int) H {
 func main() {
 	runtime.LockOSThread()
 	inst = call(syscall.NewLazyDLL("kernel32.dll"), "GetModuleHandleW", 0)
+	if forwardToRunning() {
+		return
+	}
 	enableDPI()
 	logo = w("LoadImageW", inst, 1, 1, 0, 0, 0x40)
 	back = brush(bg)
@@ -737,8 +792,16 @@ func main() {
 	initUI()
 	loadKey()
 	loadPreferences()
-	show(-1)
+	ff, probe = tool("ffmpeg"), tool("ffprobe")
+	loadQueue()
+	if len(queue) > 0 {
+		show(0)
+	} else {
+		show(-1)
+	}
 	refresh()
+	openPaths(os.Args[1:])
+	backgroundUpdateCheck()
 	call(sh, "DragAcceptFiles", win, 1)
 	w("SetTimer", win, 1, 600, 0)
 	w("ShowWindow", win, 5)
@@ -761,7 +824,7 @@ var pixels []byte
 var bitmap [10]uint32
 var pw, ph, photo H
 
-func openImage(data []byte) {
+func openImage(data []byte, info string) {
 	im, e := jpeg.Decode(bytes.NewReader(data))
 	if e != nil {
 		alert(e.Error())
@@ -788,7 +851,11 @@ func openImage(data []byte) {
 		ph = H(px(540))
 		pw = ph * H(x) / H(y)
 	}
-	photo = create(previewClass, "RO HD   /   Prima replică", win, int(pw), int(ph))
+	title := "RO HD   ·   Previzualizare"
+	if p := strings.SplitN(info, "/", 3); len(p) == 3 {
+		title = "Replica " + p[0] + " din " + p[1] + "   ·   " + p[2] + "   ·   ← → altă replică   ·   PgUp PgDn salt 25"
+	}
+	photo = create(previewClass, title, win, int(pw), int(ph))
 	w("ShowWindow", photo, 5)
 }
 func previewProc(h, m, a, b H) H {

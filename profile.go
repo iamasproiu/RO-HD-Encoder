@@ -19,13 +19,21 @@ func scaleFilter(width, height int) string {
 }
 
 func profileArgs(j Job) []string {
-	a := []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "22"}
+	hevc := j.Codec == "hevc"
+	a := []string{"-c:v:0", "libx264", "-preset", "veryfast", "-crf", "22"}
+	if hevc {
+		a = []string{"-c:v:0", "libx265", "-preset", "veryfast", "-crf", "24", "-x265-params", "log-level=error"}
+	}
 	if j.Preset != "cpu" {
 		p := "p3"
 		if j.Preset == "fast" || j.Preset == "turbo" {
 			p = "p1"
 		}
-		a = []string{"-c:v", "h264_nvenc", "-preset", p, "-rc", "vbr", "-cq", "22", "-b:v", "0", "-multipass", "disabled", "-rc-lookahead", "0"}
+		enc, cq := "h264_nvenc", "22"
+		if hevc {
+			enc, cq = "hevc_nvenc", "24"
+		}
+		a = []string{"-c:v:0", enc, "-preset", p, "-rc", "vbr", "-cq", cq, "-b:v", "0", "-multipass", "disabled", "-rc-lookahead", "0"}
 		if j.Preset == "turbo" {
 			a = append(a, "-bf", "0", "-tune", "ull")
 		} else {
@@ -34,7 +42,10 @@ func profileArgs(j Job) []string {
 			a = append(a, "-tune", "hq", "-spatial-aq", "1", "-aq-strength", "8")
 		}
 	}
-	a = append(a, "-pix_fmt", "yuv420p", "-max_muxing_queue_size", "4096")
+	a = append(a, "-pix_fmt:v:0", "yuv420p", "-max_muxing_queue_size", "4096")
+	if hevc {
+		a = append(a, "-tag:v:0", "hvc1") // plays in Windows, Apple and most TVs
+	}
 	// AAC stereo is already what the MP4 needs: copy it in every profile.
 	if j.CopyAudio {
 		a = append(a, "-c:a", "copy")

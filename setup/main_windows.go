@@ -15,6 +15,27 @@ import (
 //go:embed encoder.exe rohdlogo_liquid.svg
 var files embed.FS
 
+// registerOpenWith adds "Deschide cu RO HD Encoder" to the Explorer context
+// menu of video files, for the current user only.
+func registerOpenWith(app string) {
+	for _, ext := range []string{".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".webm"} {
+		key := `HKCU\Software\Classes\SystemFileAssociations\` + ext + `\shell\ROHDEncoder`
+		for _, args := range [][]string{
+			{"add", key, "/ve", "/d", "Deschide cu RO HD Encoder", "/f"},
+			{"add", key, "/v", "Icon", "/d", app, "/f"},
+			{"add", key, "/v", "MultiSelectModel", "/d", "Player", "/f"},
+			{"add", key + `\command`, "/ve", "/d", `"` + app + `" "%1"`, "/f"},
+		} {
+			c := exec.Command("reg.exe", args...)
+			if c.Run() != nil {
+				fmt.Println("Meniul Deschide cu nu a putut fi adăugat pentru", ext)
+				return
+			}
+		}
+	}
+	fmt.Println("Am adăugat Deschide cu RO HD Encoder în meniul de clic dreapta.")
+}
+
 func must(e error) {
 	if e != nil {
 		panic(e)
@@ -102,5 +123,6 @@ func main() {
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; foreach($p in 'Programs','DesktopDirectory'){ $s=$w.CreateShortcut((Join-Path ([Environment]::GetFolderPath($p)) 'RO HD Encoder.lnk')); $s.TargetPath=$env:ROHD_APP; $s.Save() }`)
 	cmd.Env = append(os.Environ(), "ROHD_APP="+path)
 	must(cmd.Run())
+	registerOpenWith(path)
 	must(exec.Command(path).Start())
 }

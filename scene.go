@@ -82,6 +82,9 @@ type screen struct {
 	Page, Focus, Hover, Count, First, Ready, Preset, Size int
 	Busy, Running, Require, HasSub                        bool
 	Status, Info, Source, Font, Version                   string
+	Update, Offset                                        string
+	Codec, DoneCount                                      int
+	Shutdown                                              bool
 	Rows                                                  []row
 	Percent                                               int
 }
@@ -166,8 +169,8 @@ func layout(s screen) []tile {
 		}
 		card(x, y, w, 64, c)
 		a[len(a)-1].ID = id
-		text(x+20, y+12, w-120, 22, 14, white, 0, title)
-		text(x+20, y+34, w-120, 18, 12, subtle, 0, hint)
+		text(x+20, y+12, w-170, 22, 14, white, 0, title)
+		text(x+20, y+34, w-170, 18, 12, subtle, 0, hint)
 		tx := x + w - 64
 		if on {
 			box(tx, y+22, 40, 20, 10, gold)
@@ -220,7 +223,11 @@ func layout(s screen) []tile {
 		nav(0, 132, "Setări", icSettings, s.Page == 1)
 	}
 	box(24, winH-112, navW-48, 1, 0, line)
-	button(58, 20, winH-96, navW-40, 36, "Actualizări", icSync, 2)
+	if s.Update != "" {
+		button(58, 20, winH-96, navW-40, 36, "Instalează "+s.Update, icSync, 1)
+	} else {
+		button(58, 20, winH-96, navW-40, 36, "Actualizări", icSync, 2)
+	}
 	text(24, winH-52, navW-48, 20, 12, faint, 0, "Versiunea "+s.Version)
 	text(24, winH-34, navW-48, 18, 12, faint, 0, "Windows x64")
 
@@ -233,7 +240,7 @@ func layout(s screen) []tile {
 		button(42, x0+cw-120, 30, 120, 36, "Gata", icCheck, 1)
 		y := 92
 		label(x0, y, 400, "Encodare video")
-		card(x0, y+26, cw, 92, surface)
+		card(x0, y+26, cw, 140, surface)
 		for i, v := range []string{"Echilibrat", "Rapid", "Procesor", "Turbo"} {
 			kind := 0
 			if s.Preset == i {
@@ -241,12 +248,19 @@ func layout(s screen) []tile {
 			}
 			button([]int{50, 51, 52, 61}[i], x0+16+i*((cw-32)/4), y+42, (cw-32)/4-8, 36, v, "", kind)
 		}
-		text(x0+16, y+84, cw-32, 22, 12, subtle, 0, []string{
+		for i, v := range []string{"H.264 · compatibil cu orice", "H.265 · fișier cu ~40% mai mic"} {
+			kind := 0
+			if s.Codec == i {
+				kind = 3
+			}
+			button(70+i, x0+16+i*((cw-32)/2), y+88, (cw-32)/2-8, 34, v, "", kind)
+		}
+		text(x0+16, y+130, cw-32, 22, 12, subtle, 0, []string{
 			"NVENC P3 · cea mai bună imagine pe placa video NVIDIA",
-			"NVENC P1 · mai rapid, aceeași calitate CQ 22",
-			"x264 veryfast · fără placă video NVIDIA",
+			"NVENC P1 · mai rapid, aceeași calitate",
+			"Procesor · fără placă video NVIDIA (H.265 pe procesor e lent)",
 			"NVENC P1 low-latency · cel mai rapid, fără faststart"}[s.Preset])
-		y += 136
+		y += 184
 		label(x0, y, 400, "Subtitrare")
 		card(x0, y+26, cw, 92, surface)
 		for i, v := range []string{"Medie", "Mică", "Mare"} {
@@ -281,7 +295,7 @@ func layout(s screen) []tile {
 			button(57, x0+cw-152, y+56, 136, 32, "Șterge cheia", "", 0)
 		}
 		y += 108
-		toggle(60, x0, y, cw/2-6, "Căutare automată", "Titlu, an, gen și descriere RO când adaugi filme", s.Wiki)
+		toggle(60, x0, y, cw/2-6, "Căutare automată", "Detalii RO când adaugi filme", s.Wiki)
 		toggle(56, x0+cw/2+6, y, cw/2-6, "Cere titlu și descriere RO", "Avertizează înainte de export", s.Require)
 	case 2:
 		button(42, x0, 28, 40, 36, "", icBack, 2)
@@ -300,6 +314,10 @@ func layout(s screen) []tile {
 		label(x0+cw-280, 428, 260, "Codificarea textului")
 		button(4, x0+16, 486, 210, 32, "Adaugă subtitrare", icAdd, 0)
 		button(6, x0+234, 486, 176, 32, "Previzualizare", icView, 0)
+		text(x0+cw-412, 486, 140, 32, 13, subtle, 2, "Decalaj "+s.Offset)
+		button(62, x0+cw-264, 486, 72, 32, "−0,5 s", "", 0)
+		button(63, x0+cw-184, 486, 72, 32, "+0,5 s", "", 0)
+		button(64, x0+cw-104, 486, 88, 32, "Resetează", "", 0)
 		c := subtle
 		if s.Info != "" {
 			c = amber
@@ -324,7 +342,7 @@ func detailFields() []formField {
 // keyField is the TMDB key box on the settings page.
 func keyField() formField {
 	cw := winW - navW - 64
-	return formField{20, 16, 420, cw - 180, 32, ""}
+	return formField{20, 16, 468, cw - 180, 32, ""}
 }
 
 type boxFn func(x, y, w, h, r, c int)
@@ -346,8 +364,13 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 	text(x0, 64, 420, 20, 13, subtle, 0, sub)
 	if s.Count > 0 {
 		button(2, x0+cw-168, 30, 168, 36, "Adaugă filme", icAdd, 0)
+		bx := x0 + cw - 176
 		if s.HasSub && !s.Busy {
-			button(59, x0+cw-340, 30, 164, 36, "Test viteză", icSpeed, 0)
+			button(59, bx-164, 30, 164, 36, "Test viteză", icSpeed, 0)
+			bx -= 172
+		}
+		if s.DoneCount > 0 {
+			button(69, bx-168, 30, 168, 36, "Curăță salvate", icCheck, 2)
 		}
 	}
 	barY := winH - 84
@@ -442,6 +465,8 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 			button(43, dx+180, 372, 156, 32, "Scoate", icClose, 0)
 		} else if !s.Done {
 			button(4, dx+20, 372, 316, 32, "Adaugă subtitrare", icAdd, 1)
+		} else {
+			button(67, dx+20, 372, 316, 32, "Deschide folderul", icFolder, 1)
 		}
 		note := s.Info
 		if note == "" {
@@ -461,19 +486,20 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 	box(navW+1, barY, winW-navW-1, 1, 0, line)
 	if s.Running {
 		box(x0, barY+12, cw-232, 4, 2, raised)
-		box(x0, barY+12, (cw-232)*s.Percent/100, 4, 2, gold)
-		labels := []string{"Progres", "Timp scurs", "Rămas", "Final estimat", "Viteză"}
-		values := []string{fmt.Sprintf("%d%%", s.Percent), s.Clock.Elapsed, s.Clock.Remaining, s.Clock.Finish, s.Clock.FPS}
-		step := (cw - 232) / 5
+		box(x0, barY+12, max(0, (cw-232)*s.Percent/100), 4, 2, gold)
+		labels := []string{fmt.Sprintf("Scurs · %d%%", s.Percent), "Rămas", "Final", "Viteză"}
+		values := []string{s.Clock.Elapsed, s.Clock.Remaining, s.Clock.Finish, s.Clock.FPS}
+		step := (cw - 448) / 4
 		for i, v := range values {
 			c := white
-			if i == 2 {
+			if i == 1 {
 				c = gold
 			}
 			text(x0+i*step, barY+24, step-8, 18, 12, subtle, 0, labels[i])
 			bold(x0+i*step, barY+42, step-8, 26, 16, c, 0, v)
 		}
 		button(30, x0+cw-208, barY+20, 208, 44, "Oprește", icStop, 0)
+		shutdownToggle(a, s, x0+cw-428, barY+26, box, text)
 		return
 	}
 	title := fmt.Sprintf("%d din %d pregătite pentru export", s.Ready, s.Count)
@@ -486,8 +512,9 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 	if s.Busy {
 		title = s.Status
 	}
-	bold(x0, barY+16, cw-240, 24, 15, white, 0, title)
-	text(x0, barY+42, cw-240, 22, 12, subtle, 0, presetNames[s.Preset]+"   ·   H.264 MP4   ·   AAC   ·   "+fontLabel(s.Font))
+	bold(x0, barY+16, cw-460, 24, 15, white, 0, title)
+	text(x0, barY+42, cw-460, 22, 12, subtle, 0, presetNames[s.Preset]+"   ·   "+[]string{"H.264", "H.265"}[s.Codec]+"   ·   "+fontLabel(s.Font))
+	shutdownToggle(a, s, x0+cw-428, barY+26, box, text)
 	id := 7
 	if s.Ready+s.Missing == 0 {
 		id = 0
@@ -503,6 +530,25 @@ func films(a *[]tile, s screen, x0, cw int, box boxFn, text, bold textFn, icon i
 		}
 	}
 	button(id, x0+cw-208, barY+20, 208, 44, v, glyph, 1)
+}
+
+// shutdownToggle: "turn the PC off when the queue is done".
+func shutdownToggle(a *[]tile, s screen, x, y int, box boxFn, text textFn) {
+	c := bg
+	if s.Hover == 68 || s.Focus == 68 {
+		c = raised
+	}
+	box(x, y, 204, 32, 6, c)
+	(*a)[len(*a)-1].ID = 68
+	text(x+50, y, 150, 32, 12, subtle, 0, "Oprește PC-ul la final")
+	if s.Shutdown {
+		box(x+8, y+8, 32, 16, 8, gold)
+		box(x+26, y+11, 10, 10, 5, goldInk)
+	} else {
+		box(x+8, y+8, 32, 16, 8, subtle)
+		box(x+9, y+9, 30, 14, 7, field)
+		box(x+12, y+12, 8, 8, 4, subtle)
+	}
 }
 
 func fontLabel(f string) string {

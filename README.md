@@ -18,6 +18,18 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## 0.12.0
+
+- Progresul exportului apare pe butonul din taskbar. La final primești o notificare Windows. Opțional, calculatorul se oprește singur după coadă (comutatorul din bara de jos; poți anula în 90 de secunde).
+- Lista de filme rămâne salvată după închidere, actualizare sau pană de curent. „Curăță salvate” scoate filmele terminate.
+- Verificare sincronizare: aplicația avertizează când subtitrarea pare făcută pentru altă versiune. În Detalii poți decala subtitrarea cu pași de 0,5 secunde.
+- Posterul TMDB este pus în MP4 ca copertă (Explorer, Plex, telefon).
+- Previzualizarea merge la orice replică: săgețile stânga/dreapta trec la replica următoare, PgUp/PgDn sar câte 25.
+- H.265 (HEVC) opțional în Setări: fișiere cu aproximativ 40% mai mici; H.264 rămâne implicit pentru compatibilitate.
+- „Deschide cu RO HD Encoder” în meniul de clic dreapta pentru fișierele video și pe scurtătura de pe desktop; fișierele ajung în fereastra deja deschisă.
+- „Deschide folderul” după export.
+- Actualizare cu un clic: când apare o versiune nouă, butonul din stânga jos o descarcă și o instalează.
+
 ## 0.11.0
 
 Interfață nouă în stil Windows 11: panou de navigare (Filme, Setări), iconițe Segoe Fluent, carduri de setări cu comutatoare, listă de export cu stări colorate și panou cu filmul selectat. Durata fiecărui film apare în listă și la detalii. Căutarea automată a detaliilor este pornită implicit și folosește cheia TMDB inclusă.
