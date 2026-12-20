@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var version = "0.15.0"
+var version = "0.16.0"
 
 const repo = "iamasproiu/RO-HD-Encoder"
 
