@@ -71,7 +71,7 @@ func syncNow() {
 		r := api(Request{Action: "sync", J: job}).(syncResult)
 		return func() {
 			if r.OK {
-				j.Offset, j.Stretch = r.Offset, r.Stretch
+				j.Offset, j.Stretch, j.Shifts = r.Offset, r.Stretch, r.Shifts
 			}
 			j.Synced = true
 			j.note = r.Msg
@@ -91,7 +91,10 @@ func fetchOnline(j *item, key string) {
 	path, exact := downloadSubtitle(j.Job, key)
 	j.Tracks[path] = filepath.Base(path)
 	j.Sub = path
-	j.Synced = exact // a hash match is timed for this exact file: no sync pass
+	// A film's hash match is timed for this exact file. Episode hashes are
+	// often shared between TV and web releases: those are still checked.
+	j.Synced = exact && j.Episode == 0
+	j.Offset, j.Stretch, j.Shifts = 0, 0, nil
 	j.note = "Subtitrare descărcată de pe OpenSubtitles"
 }
 func searchOnline() {

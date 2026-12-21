@@ -409,7 +409,7 @@ func click(id int) {
 		case 63:
 			j.Offset += 0.5
 		default:
-			j.Offset, j.Stretch = 0, 0
+			j.Offset, j.Stretch, j.Shifts = 0, 0, nil
 		}
 		refresh()
 	case id == 57:

@@ -14,13 +14,21 @@ import (
 type syncResult struct {
 	OK              bool
 	Offset, Stretch float64
+	Shifts          []cueShift // later parts of an episode moved further
 	Msg             string
 }
+
+// cueShift: cues starting at or after At (subtitle time) move By more
+// seconds. TV releases with ads or recaps cut differ from the subtitle's
+// release by a different amount after every cut.
+type cueShift struct{ At, By float64 }
 
 // Frame-rate mismatches seen in practice (PAL 25, film 24, NTSC 23,976).
 var stretches = []float64{1, 25 / 23.976, 23.976 / 25, 24 / 23.976, 23.976 / 24, 25 / 24.0, 24 / 25.0}
 
 const syncStep = 0.02 // seconds per frame of the speech map
+
+const syncLimit = 150.0 // seconds the subtitle may be early or late
 
 var silenceRE = regexp.MustCompile(`silence_(start|end): *(-?[0-9.]+)`)
 
@@ -29,6 +37,8 @@ var silenceRE = regexp.MustCompile(`silence_(start|end): *(-?[0-9.]+)`)
 // not read end to end before every export.
 var syncWindows, syncWindow = 6, 200.0 // count, seconds each
 
+var wholeUpTo = 80 * 60.0 // seconds: up to this length the whole sound is heard
+
 // speechMap marks, every 20 ms, whether someone seems to speak (+1), is
 // silent (-1) or was not listened to (0): the centre channel (dialogue) of
 // 5.1, or the mono downmix, band-limited to voice frequencies, levelled,
@@ -36,7 +46,9 @@ var syncWindows, syncWindow = 6, 200.0 // count, seconds each
 func speechMap(ctx context.Context, j Job) []int8 {
 	n := int(j.Duration/syncStep) + 1
 	speech := make([]int8, n)
-	if float64(syncWindows)*syncWindow*1.5 >= j.Duration {
+	// Episodes and short films are heard whole: a cut in the middle can
+	// only be placed where the sound was analysed.
+	if j.Episode > 0 || j.Duration <= wholeUpTo || float64(syncWindows)*syncWindow*1.5 >= j.Duration {
 		listen(ctx, j, speech, 0, j.Duration)
 		return speech
 	}
@@ -135,13 +147,38 @@ func alignCues(speech []int8, starts, ends []float64) syncResult {
 	if covered < int(60/syncStep) {
 		return syncResult{Msg: "Prea puțină vorbire analizată pentru sincronizare"}
 	}
-	limit := int(90 / syncStep)
+	limit := int(syncLimit / syncStep)
 	now := score(1, 0)
 	best, bestF, bestLag := now, 1.0, 0
 	for _, f := range stretches {
 		for lag := -limit; lag <= limit; lag++ {
 			if v := score(f, lag); v > best {
 				best, bestF, bestLag = v, f, lag
+			}
+		}
+	}
+	// Episodes: the offset may change at cuts. Accept parts only when the
+	// whole film was heard and they clearly beat one offset for all.
+	if heardAll := heard[n] >= n*9/10; heardAll {
+		if v, lags := pieces(at, starts, ends, bestF, limit); float64(v-best) >= max(float64(switchCost), 0.03*float64(covered)) && float64(v) >= 0.15*float64(covered) {
+			shifts := partShifts(at, starts, ends, bestF, lags)
+			base := lags[0]
+			if len(shifts) > 0 {
+				base = shifts[0].lag
+				shifts = shifts[1:]
+			}
+			if len(shifts) > 0 {
+				off := float64(base) * syncStep
+				var out []cueShift
+				for _, p := range shifts {
+					out = append(out, cueShift{At: p.at, By: float64(p.lag-base) * syncStep})
+				}
+				label := strings.ReplaceAll(fmt.Sprintf("%+.2f s", off), ".", ",")
+				if bestF != 1 {
+					label += fmt.Sprintf(" · viteză %s", strings.ReplaceAll(fmt.Sprintf("%.3f", bestF), ".", ","))
+				}
+				label += fmt.Sprintf(" · %d părți", len(out)+1)
+				return syncResult{OK: true, Offset: off, Stretch: bestF, Shifts: out, Msg: "Sincronizată automat: " + label}
 			}
 		}
 	}
@@ -158,4 +195,128 @@ func alignCues(speech []int8, starts, ends []float64) syncResult {
 		return syncResult{Msg: "Nu am găsit o potrivire sigură; subtitrarea rămâne cum e"}
 	}
 	return syncResult{OK: true, Offset: off, Stretch: bestF, Msg: "Sincronizată automat: " + label}
+}
+
+// switchCost: speech frames (20 ms) a change of offset must win, so that
+// noise does not split the subtitle; 4 s of matched speech.
+const switchCost = 200
+
+// pieces gives every cue its own offset (lag in frames), changing only where
+// that wins more than switchCost: the best path through cues × lags.
+func pieces(at func(int) int, starts, ends []float64, f float64, limit int) (int, []int) {
+	w := 2*limit + 1
+	cur, prev := make([]int, w), make([]int, w)
+	stay := make([][]bool, len(starts)) // came from the same lag (else jumped)
+	from := make([]int, len(starts))    // best lag of the cue before
+	for k := range starts {
+		a := int(math.Round(starts[k] * f / syncStep))
+		b := int(math.Round(ends[k] * f / syncStep))
+		stay[k] = make([]bool, w)
+		top, arg := math.MinInt, 0
+		if k > 0 {
+			for i, v := range prev {
+				if v > top {
+					top, arg = v, i
+				}
+			}
+		}
+		from[k] = arg
+		for i := range w {
+			lag := i - limit
+			v := at(b+lag) - at(a+lag)
+			if k > 0 {
+				if prev[i] >= top-switchCost {
+					v += prev[i]
+					stay[k][i] = true
+				} else {
+					v += top - switchCost
+				}
+			}
+			cur[i] = v
+		}
+		cur, prev = prev, cur
+	}
+	top, arg := math.MinInt, 0
+	for i, v := range prev {
+		if v > top {
+			top, arg = v, i
+		}
+	}
+	lags := make([]int, len(starts))
+	for k := len(starts) - 1; k >= 0; k-- {
+		lags[k] = arg - limit
+		if k > 0 && !stay[k][arg] {
+			arg = from[k]
+		}
+	}
+	return top, lags
+}
+
+type part struct {
+	at       float64 // subtitle time of the part's first cue
+	lag      int
+	from, to int // cues
+}
+
+// partShifts turns the cue-by-cue offsets into parts that hold up on their
+// own: at least 20 cues, each clearly better at its offset than at the one
+// before it, at most 8. Returns all parts (the first is the base), or none.
+func partShifts(at func(int) int, starts, ends []float64, f float64, lags []int) []part {
+	score := func(from, to, lag int) (sum, cover int) {
+		for k := from; k < to; k++ {
+			a := int(math.Round(starts[k]*f/syncStep)) + lag
+			b := int(math.Round(ends[k]*f/syncStep)) + lag
+			sum += at(b) - at(a)
+			cover += b - a
+		}
+		return
+	}
+	var parts []part
+	for k := range lags {
+		if k == 0 || abs(lags[k]-parts[len(parts)-1].lag) >= 15 { // under 0,3 s is noise
+			parts = append(parts, part{at: starts[k], lag: lags[k], from: k})
+		}
+		parts[len(parts)-1].to = k + 1
+	}
+	// Fold short or doubtful parts into the part before (or after).
+	for changed := true; changed && len(parts) > 1; {
+		changed = false
+		for i := range parts {
+			p := parts[i]
+			n := i - 1
+			if n < 0 {
+				n = 1
+			}
+			mine, cover := score(p.from, p.to, p.lag)
+			theirs, _ := score(p.from, p.to, parts[n].lag)
+			if p.to-p.from < 20 || float64(mine-theirs) < max(float64(switchCost), 0.15*float64(cover)) {
+				if n < i {
+					parts[n].to = p.to
+				} else {
+					parts[n].from, parts[n].at = p.from, p.at
+				}
+				parts = append(parts[:i], parts[i+1:]...)
+				changed = true
+				break
+			}
+		}
+	}
+	// Neighbours that now share an offset become one part.
+	for i := len(parts) - 1; i > 0; i-- {
+		if abs(parts[i].lag-parts[i-1].lag) < 15 {
+			parts[i-1].to = parts[i].to
+			parts = append(parts[:i], parts[i+1:]...)
+		}
+	}
+	if len(parts) < 2 || len(parts) > 8 {
+		return nil
+	}
+	return parts
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

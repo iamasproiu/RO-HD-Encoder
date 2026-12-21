@@ -103,7 +103,10 @@ func findSubtitle(j Job, key string) osFile {
 				Moviehash_match    bool
 				Ai_translated      bool
 				Machine_translated bool
-				Files              []struct {
+				Feature_details    struct {
+					Season_number, Episode_number int
+				}
+				Files []struct {
 					File_id   int
 					File_name string
 				}
@@ -116,6 +119,13 @@ func findSubtitle(j Job, key string) osFile {
 			a := d.Attributes
 			if len(a.Files) == 0 || a.Ai_translated || a.Machine_translated {
 				continue
+			}
+			// An episode needs that episode's subtitle: searches by title
+			// (and wrong hash entries) also bring other episodes.
+			if fd := a.Feature_details; j.Episode > 0 && (fd.Season_number != j.Season || fd.Episode_number != j.Episode) {
+				if se, ep := episodeNumber(a.Files[0].File_name); se != j.Season || ep != j.Episode {
+					continue
+				}
 			}
 			hits = append(hits, osFile{ID: a.Files[0].File_id, Name: a.Files[0].File_name, Match: a.Moviehash_match, Count: a.Download_count})
 		}
@@ -136,6 +146,9 @@ func findSubtitle(j Job, key string) osFile {
 		var r result
 		osRequest("GET", "/subtitles?"+q, key, nil, &r)
 		collect(r)
+	}
+	if j.Episode > 0 {
+		assert(len(hits) > 0, fmt.Sprintf("OpenSubtitles · nu am găsit subtitrare în română pentru S%02dE%02d", j.Season, j.Episode))
 	}
 	assert(len(hits) > 0, "OpenSubtitles · nu am găsit subtitrare în română pentru acest film")
 	sort.SliceStable(hits, func(a, b int) bool {

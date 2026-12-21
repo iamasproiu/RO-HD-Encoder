@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -26,6 +27,66 @@ func episodeNumber(path string) (season, episode int) {
 	}
 	season, _ = strconv.Atoi(m[1])
 	episode, _ = strconv.Atoi(m[2])
+	return
+}
+
+func isSub(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".srt", ".ass", ".ssa", ".vtt":
+		return true
+	}
+	return false
+}
+
+var romanianRE = regexp.MustCompile(`(?i)(?:^|[ ._\-\[(])(?:ro|ron|rum|rom|romanian|romana|română)(?:[ ._\-\])]|$)`)
+
+var otherLangRE = regexp.MustCompile(`(?i)(?:^|[ ._\-\[(])(?:en|eng|english|fr|fre|fra|de|ger|deu|es|spa|it|ita|hu|hun|forced|sdh)(?:[ ._\-\])]|$)`)
+
+// pairSubtitles adds the subtitles that belong to this film or episode:
+// the same name (Name.srt, Name.ro.srt) or, for an episode, any file with
+// the same S01E05 ("Show.S01E05.WEB.ro.srt" next to "Show.S01E05.1080p.mkv").
+// A Romanian-looking one, or the only one, becomes the subtitle, unless a
+// subtitle file was already chosen.
+func pairSubtitles(j *Job, subs []string) {
+	stem := strings.TrimSuffix(j.Path, filepath.Ext(j.Path))
+	var episode []string
+	for _, s := range subs {
+		base := strings.TrimSuffix(s, filepath.Ext(s))
+		switch {
+		case strings.EqualFold(base, stem+".ro"):
+			j.Tracks[s] = filepath.Base(s)
+			j.Sub = s
+		case strings.EqualFold(base, stem):
+			j.Tracks[s] = filepath.Base(s)
+		case j.Episode > 0:
+			if se, ep := episodeNumber(s); se == j.Season && ep == j.Episode {
+				j.Tracks[s] = filepath.Base(s)
+				episode = append(episode, s)
+			}
+		}
+	}
+	if filepath.IsAbs(j.Sub) || len(episode) == 0 {
+		return
+	}
+	for _, s := range episode {
+		if romanianRE.MatchString(strings.TrimSuffix(filepath.Base(s), filepath.Ext(s))) {
+			j.Sub = s
+			return
+		}
+	}
+	if len(episode) == 1 && j.Sub == "" && !otherLangRE.MatchString(strings.TrimSuffix(filepath.Base(episode[0]), filepath.Ext(episode[0]))) {
+		j.Sub = episode[0]
+	}
+}
+
+// siblingSubtitles lists the subtitle files in the film's folder.
+func siblingSubtitles(path string) (subs []string) {
+	list, _ := os.ReadDir(filepath.Dir(path))
+	for _, e := range list {
+		if !e.IsDir() && isSub(e.Name()) {
+			subs = append(subs, filepath.Join(filepath.Dir(path), e.Name()))
+		}
+	}
 	return
 }
 

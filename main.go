@@ -30,9 +30,10 @@ type Job struct {
 	Duration                                                          float64
 	Tracks                                                            map[string]string
 	Info, Block                                                       string
-	Codec, Poster                                                     string  // "hevc" for H.265; TMDB poster URL
-	Offset                                                            float64 // subtitle shift in seconds
-	Cue                                                               int     // preview: cue number (0 = first)
+	Codec, Poster                                                     string     // "hevc" for H.265; TMDB poster URL
+	Offset                                                            float64    // subtitle shift in seconds
+	Shifts                                                            []cueShift // further shifts after cuts (episodes)
+	Cue                                                               int        // preview: cue number (0 = first)
 
 	Bitrate, AudioKbps   int               // source video and chosen audio bitrate, kbit/s (0 = unknown)
 	Audio, AudioChannels int               // chosen audio stream (-1 = none) and its channels
@@ -231,6 +232,9 @@ func scan(path string) (j Job) {
 	}
 	if j.Sub == "" && len(auto) == 1 {
 		j.Sub = auto[0]
+	}
+	if j.Episode > 0 {
+		pairSubtitles(&j, siblingSubtitles(path))
 	}
 	return
 }
@@ -448,12 +452,12 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 			}()
 			r := syncSubtitle(ctx, j, s)
 			if r.OK {
-				j.Offset, j.Stretch = r.Offset, r.Stretch
+				j.Offset, j.Stretch, j.Shifts = r.Offset, r.Stretch, r.Shifts
 			}
 			note("sync", r.Msg)
 		}()
 	}
-	s = retimeSRT(s, j.Stretch, j.Offset)
+	s = retimeParts(s, j.Stretch, j.Offset, j.Shifts)
 	if j.Tidy {
 		s = tidySRT(s)
 	}
@@ -734,7 +738,7 @@ func rescan(old Job) Job {
 		j.Sub = old.Sub
 	}
 	j.Name, j.Year, j.Title, j.Desc, j.Genre, j.Poster = first(old.Name, j.Name), first(old.Year, j.Year), old.Title, old.Desc, old.Genre, old.Poster
-	j.Encoding, j.Offset, j.Stretch, j.Synced = old.Encoding, old.Offset, old.Stretch, old.Synced
+	j.Encoding, j.Offset, j.Stretch, j.Shifts, j.Synced = old.Encoding, old.Offset, old.Stretch, old.Shifts, old.Synced
 	return j
 }
 

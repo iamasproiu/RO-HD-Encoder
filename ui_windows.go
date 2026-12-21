@@ -154,8 +154,10 @@ func save() {
 	j.Title = get(ui[12])
 	j.Desc = get(ui[13])
 	j.Genre = get(ui[14])
-	if k := choice(15); k >= 0 && k < len(tracks) {
+	if k := choice(15); k >= 0 && k < len(tracks) && j.Sub != tracks[k] {
+		// Another subtitle: its timing has not been matched yet.
 		j.Sub = tracks[k]
+		j.Offset, j.Stretch, j.Shifts, j.Synced = 0, 0, nil, false
 	}
 	j.Encoding = []string{"", "utf8", "1250"}[max(0, choice(16))]
 	if k := choice(21); k >= 0 && k < len(audioKeys) {
@@ -276,6 +278,7 @@ func importFiles(paths []string) {
 		j := queue[selected]
 		j.Tracks[paths[0]] = filepath.Base(paths[0])
 		j.Sub = paths[0]
+		j.Offset, j.Stretch, j.Shifts, j.Synced = 0, 0, nil, false
 		j.note = ""
 		show(selected)
 		refresh()
@@ -316,18 +319,13 @@ func importFiles(paths []string) {
 					fetchOnline(j, osk)
 				}
 			}(j, p)
+			var subs []string
 			for _, s := range paths {
 				if isSub(s) {
-					stem := strings.TrimSuffix(p, filepath.Ext(p))
-					base := strings.TrimSuffix(s, filepath.Ext(s))
-					if strings.EqualFold(base, stem) || strings.EqualFold(base, stem+".ro") {
-						j.Tracks[s] = filepath.Base(s)
-						if strings.EqualFold(base, stem+".ro") {
-							j.Sub = s
-						}
-					}
+					subs = append(subs, s)
 				}
 			}
+			pairSubtitles(&j.Job, subs)
 			items = append(items, j)
 		}
 		return func() {
@@ -344,13 +342,6 @@ func importFiles(paths []string) {
 			}
 		}
 	})
-}
-func isSub(p string) bool {
-	switch strings.ToLower(filepath.Ext(p)) {
-	case ".srt", ".ass", ".ssa", ".vtt":
-		return true
-	}
-	return false
 }
 func choose(sub bool) []string {
 	type ofn struct {

@@ -30,15 +30,8 @@ func TestAutoSync(t *testing.T) {
 			pcm[i] = int16(9000 * math.Sin(2*math.Pi*700*float64(i)/rate) * (0.6 + 0.4*math.Sin(2*math.Pi*4*float64(i)/rate)))
 		}
 	}
-	d := t.TempDir()
-	wav := filepath.Join(d, "voice.wav")
-	f, _ := os.Create(wav)
-	h := []any{[4]byte{'R', 'I', 'F', 'F'}, uint32(36 + len(pcm)*2), [4]byte{'W', 'A', 'V', 'E'}, [4]byte{'f', 'm', 't', ' '}, uint32(16), uint16(1), uint16(1), uint32(rate), uint32(rate * 2), uint16(2), uint16(16), [4]byte{'d', 'a', 't', 'a'}, uint32(len(pcm) * 2)}
-	for _, v := range h {
-		binary.Write(f, binary.LittleEndian, v)
-	}
-	binary.Write(f, binary.LittleEndian, pcm)
-	f.Close()
+	wav := filepath.Join(t.TempDir(), "voice.wav")
+	writeWav(wav, rate, pcm)
 	j := Job{Path: wav, Duration: length, Audio: -1}
 	srt := func(scale, shift float64) string {
 		var b strings.Builder
@@ -59,8 +52,8 @@ func TestAutoSync(t *testing.T) {
 		t.Fatal(r)
 	}
 	// Only a few windows of the film are heard (as for a long film).
-	defer func(n int, w float64) { syncWindows, syncWindow = n, w }(syncWindows, syncWindow)
-	syncWindows, syncWindow = 4, 60
+	defer func(n int, w, u float64) { syncWindows, syncWindow, wholeUpTo = n, w, u }(syncWindows, syncWindow, wholeUpTo)
+	syncWindows, syncWindow, wholeUpTo = 4, 60, 0
 	if m := speechMap(context.Background(), j); m[int(30/syncStep)] != 0 || m[int(70/syncStep)] == 0 {
 		t.Fatal("windows")
 	}
@@ -78,4 +71,14 @@ func TestAutoSync(t *testing.T) {
 	if out := retimeSRT("1\n00:00:10,000 --> 00:00:12,000\nA\n", 2, 1); !strings.Contains(out, "00:00:21,000 --> 00:00:25,000") {
 		t.Fatal(out)
 	}
+}
+
+func writeWav(path string, rate int, pcm []int16) {
+	f, _ := os.Create(path)
+	defer f.Close()
+	h := []any{[4]byte{'R', 'I', 'F', 'F'}, uint32(36 + len(pcm)*2), [4]byte{'W', 'A', 'V', 'E'}, [4]byte{'f', 'm', 't', ' '}, uint32(16), uint16(1), uint16(1), uint32(rate), uint32(rate * 2), uint16(2), uint16(16), [4]byte{'d', 'a', 't', 'a'}, uint32(len(pcm) * 2)}
+	for _, v := range h {
+		binary.Write(f, binary.LittleEndian, v)
+	}
+	binary.Write(f, binary.LittleEndian, pcm)
 }
