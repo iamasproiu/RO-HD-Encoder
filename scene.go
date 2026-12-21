@@ -105,7 +105,7 @@ type screen struct {
 	Status, Info, Source, Font, Version                   string
 	Update, Offset                                        string
 	Codec, DoneCount                                      int
-	Shutdown, SubHigh, SubYellow, SubBox, Tidy, Dialog    bool
+	Shutdown, SubHigh, SubYellow, SubBox, Dialog          bool
 	ToSDR, Surround, Res720, SoftSub, AutoSync, AutoSubs  bool
 	Paused, OSKeySaved, OSBuiltin                         bool
 	NameStyle                                             int
@@ -345,18 +345,27 @@ func layout(s screen) []tile {
 		choice(128, icCaption, "Cum apare subtitrarea", []string{
 			"Merge pe orice ecran · filmul se reencodează",
 			"Export în câteva secunde, calitate identică · se poate opri din player"}[b2i(s.SoftSub)], []int{94, 95}, []string{"Lipită în imagine", "Pistă separată"}, b2i(s.SoftSub), 380)
+		section(208, "Corectare")
+		toggle(96, x0, 236, cw, icSync, "Corectează subtitrarea automat", "Potrivește replicile cu vocea și repară replicile prea scurte sau suprapuse. Oprit: exact cum e fișierul", s.AutoSync)
 		aspect := "Aspect"
 		if s.SoftSub {
 			aspect = "Aspect · doar pentru subtitrarea lipită"
 		}
-		section(210, aspect)
+		section(316, aspect)
 		order := []int{1, 0, 2}[s.Size] // combo: Medie, Mică, Mare → shown Mică, Medie, Mare
-		choice(238, icFont, "Mărime", "Font: "+fontLabel(s.Font), []int{54, 53, 55}, []string{"Mică", "Medie", "Mare"}, order, 330)
-		choice(310, icDown2, "Poziție", "Mai sus dacă televizorul taie marginea", []int{82, 83}, []string{"Jos", "Mai sus"}, b2i(s.SubHigh), 330)
-		choice(382, icColor, "Culoare", "Galbenul se citește ușor peste zăpadă sau cer", []int{84, 85}, []string{"Alb", "Galben"}, b2i(s.SubYellow), 330)
-		choice(454, icBrush, "Fundal", "Caseta ajută în scenele luminoase", []int{86, 87}, []string{"Contur", "Casetă"}, b2i(s.SubBox), 330)
+		choice(344, icFont, "Mărime", "Font: "+fontLabel(s.Font), []int{54, 53, 55}, []string{"Mică", "Medie", "Mare"}, order, 330)
+		choice(416, icDown2, "Poziție", "Mai sus dacă televizorul taie marginea", []int{82, 83}, []string{"Jos", "Mai sus"}, b2i(s.SubHigh), 330)
+		half := (cw - 12) / 2
+		pair := func(x, y int, glyph, title string, ids []int, labels []string, sel int) {
+			card(x, y, half, 64, surface)
+			tileIcon(x+16, y+14, glyph)
+			text(x+64, y+21, half-280, 22, 14, white, 0, title)
+			segment(ids, labels, sel, x+half-216, y+14, 208, 36)
+		}
+		pair(x0, 488, icColor, "Culoare", []int{84, 85}, []string{"Alb", "Galben"}, b2i(s.SubYellow))
+		pair(x0+half+12, 488, icBrush, "Fundal", []int{86, 87}, []string{"Contur", "Casetă"}, b2i(s.SubBox))
 		if s.SoftSub {
-			text(x0+2, 530, cw, 20, 12, faint, 0, "Pista separată folosește stilul playerului. Unele televizoare vechi nu o afișează: atunci alege „Lipită în imagine”.")
+			text(x0+2, 562, cw, 20, 12, faint, 0, "Pista separată folosește stilul playerului. Unele televizoare vechi nu o afișează: atunci alege „Lipită în imagine”.")
 		}
 	case 5:
 		section(100, "Pistele din MP4")
@@ -365,21 +374,19 @@ func layout(s screen) []tile {
 		text(x0+2, 280, cw, 20, 12, faint, 0, "Prima pistă e mereu stereo, ca să meargă pe orice aparat. Pista audio a filmului se alege la fiecare film, în Detalii.")
 	case 6:
 		section(100, "Subtitrare")
-		toggle(78, x0, 128, cw, icEdit, "Corectare automată", "Replici în ordine, fără suprapuneri, destul timp pe ecran ca să le poți citi", s.Tidy)
-		toggle(96, x0, 200, cw, icSync, "Sincronizare automată cu vocea", "Înainte de export potrivește replicile cu vorbirea (decalaj și 25/24 fps)", s.AutoSync)
-		toggle(97, x0, 272, cw, icDownload, "Caută subtitrare pe OpenSubtitles", "Când filmul adăugat nu are subtitrare în română", s.AutoSubs)
-		section(354, "Filme")
-		toggle(60, x0, 382, cw, icInfo, "Detalii film automat", "Titlu, an, gen, descriere și poster de pe TMDB când adaugi filme", s.Wiki)
+		toggle(97, x0, 128, cw, icDownload, "Caută subtitrare pe OpenSubtitles", "Când filmul adăugat nu are subtitrare în română", s.AutoSubs)
+		section(210, "Filme")
+		toggle(60, x0, 238, cw, icInfo, "Detalii film automat", "Titlu, an, gen, descriere și poster de pe TMDB când adaugi filme", s.Wiki)
 		watch := "Filmele puse aici se adaugă și se encodează singure"
 		if s.WatchDir != "" {
 			watch = s.WatchDir
 		}
-		setting(454, icView, "Folder urmărit", watch, 272)
+		setting(310, icView, "Folder urmărit", watch, 272)
 		if s.WatchDir != "" {
-			button(47, x0+cw-288, 470, 160, 32, "Schimbă", icFolder, 0)
-			button(48, x0+cw-120, 470, 104, 32, "Oprește", icClose, 0)
+			button(47, x0+cw-288, 326, 160, 32, "Schimbă", icFolder, 0)
+			button(48, x0+cw-120, 326, 104, 32, "Oprește", icClose, 0)
 		} else {
-			button(47, x0+cw-176, 470, 160, 32, "Alege folder", icFolder, 0)
+			button(47, x0+cw-176, 326, 160, 32, "Alege folder", icFolder, 0)
 		}
 	case 4:
 		section(100, "Fișiere")

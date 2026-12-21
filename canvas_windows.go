@@ -34,7 +34,7 @@ func switchPage(p int) {
 	redraw()
 }
 func state() screen {
-	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0), SizeCap: opts.SizeCap, OutDir: opts.OutDir, Tidy: opts.Tidy, Dialog: opts.Dialog, SubHigh: opts.SubHigh, SubYellow: opts.SubYellow, SubBox: opts.SubBox, ToSDR: opts.HDRToSDR, Surround: !opts.NoSurround, Res720: opts.Res720, SoftSub: opts.SoftSub, AutoSync: !opts.NoAutoSync, AutoSubs: !opts.NoAutoSubs, WatchDir: opts.WatchDir, NameStyle: max(0, indexOf(nameStyles, opts.NameStyle)), Paused: paused, OSKeySaved: savedOSKey != "", OSBuiltin: builtinOSKey != ""}
+	s := screen{Wiki: autoWiki, Clock: counter, KeySaved: savedKey != "", Builtin: builtinKey != "", HasSeed: len(seed) > 0, Page: page, Count: len(queue), Busy: busy, Running: current != nil, Hover: hover, Focus: focus, Status: get(ui[31]), Preset: max(0, choice(17)), Size: max(0, choice(18)), Require: msg(ui[19], 0xf0, 0, 0) == 1, Percent: percent, Font: fontStatus, Version: version, Codec: codec, Shutdown: shutdownAfter, Update: strings.TrimPrefix(updateTag, "v"), Offset: offsetLabel(0), SizeCap: opts.SizeCap, OutDir: opts.OutDir, Dialog: opts.Dialog, SubHigh: opts.SubHigh, SubYellow: opts.SubYellow, SubBox: opts.SubBox, ToSDR: opts.HDRToSDR, Surround: !opts.NoSurround, Res720: opts.Res720, SoftSub: opts.SoftSub, AutoSync: opts.SubFix, AutoSubs: !opts.NoAutoSubs, WatchDir: opts.WatchDir, NameStyle: max(0, indexOf(nameStyles, opts.NameStyle)), Paused: paused, OSKeySaved: savedOSKey != "", OSBuiltin: builtinOSKey != ""}
 	s.NameExample = filename(Job{Path: "Interstellar.2014.mkv", Name: "Interstellar", Year: "2014", NameStyle: opts.NameStyle})
 	if page == 7 {
 		historyView(&s)
@@ -313,7 +313,7 @@ func click(id int) {
 	case id == 94 || id == 95:
 		opts.SoftSub = id == 95
 	case id == 96:
-		opts.NoAutoSync = !opts.NoAutoSync
+		opts.SubFix = !opts.SubFix
 	case id == 97:
 		opts.NoAutoSubs = !opts.NoAutoSubs
 	case id >= 24 && id <= 27:
@@ -343,8 +343,6 @@ func click(id int) {
 		}
 	case id == 77:
 		opts.OutDir = ""
-	case id == 78:
-		opts.Tidy = !opts.Tidy
 	case id == 79:
 		opts.Dialog = !opts.Dialog
 	case id == 88 || id == 89:

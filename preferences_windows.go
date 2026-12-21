@@ -31,6 +31,7 @@ type exportOptions struct {
 	HDRToSDR, NoSurround       bool // 0.14: defaults keep HDR and add the surround track
 	Res720, SoftSub            bool // 0.15: phone size; subtitle as a separate track (no re-encode)
 	NoAutoSync, NoAutoSubs     bool // 0.15: defaults sync to the speech and search OpenSubtitles
+	SubFix                     bool // 0.17.3: sync and tidy the subtitle (off: exactly as made); replaces Tidy and NoAutoSync
 	WatchDir                   string
 	NameStyle                  string
 }
@@ -43,10 +44,10 @@ func applyOptions(j *Job) {
 	j.Size = []string{"M", "S", "L"}[max(0, choice(18))]
 	j.Codec = []string{"h264", "hevc", "av1"}[codec]
 	j.SizeCap = sizePresets[opts.SizeCap]
-	j.OutDir, j.Tidy, j.Dialog = opts.OutDir, opts.Tidy, opts.Dialog
+	j.OutDir, j.Tidy, j.Dialog = opts.OutDir, opts.SubFix, opts.Dialog
 	j.SubHigh, j.SubYellow, j.SubBox = opts.SubHigh, opts.SubYellow, opts.SubBox
 	j.ToSDR, j.Surround = opts.HDRToSDR, !opts.NoSurround
-	j.Res720, j.SoftSub, j.AutoSync, j.NameStyle = opts.Res720, opts.SoftSub, !opts.NoAutoSync, opts.NameStyle
+	j.Res720, j.SoftSub, j.AutoSync, j.NameStyle = opts.Res720, opts.SoftSub, opts.SubFix, opts.NameStyle
 }
 
 func prefsFile() string { return filepath.Join(filepath.Dir(vault), "settings.json") }
