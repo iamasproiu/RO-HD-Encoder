@@ -18,6 +18,11 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## 0.17.3
+
+- Setări › Subtitrare › Corectare: butonul „Corectează subtitrarea automat” (sincronizare cu vocea, replici prea scurte sau suprapuse, alegerea între două subtitrări ale unui episod). E dezactivat implicit: subtitrarea se pune exact cum e fișierul.
+- Butoanele de corectare au fost mutate din pagina Automat. Culoare și Fundal stau acum pe același rând.
+
 ## 0.17.2
 
 - Seriale: subtitrările din folder se potrivesc după S01E05, chiar dacă numele diferă de cel al episodului („Show.S01E05.WEB.ro.srt” lângă „Show.S01E05.1080p.mkv”). Cele în română au prioritate, cele în engleză doar apar în listă.
