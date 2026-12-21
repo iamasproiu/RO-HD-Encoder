@@ -15,6 +15,8 @@ type syncResult struct {
 	OK              bool
 	Offset, Stretch float64
 	Shifts          []cueShift // later parts of an episode moved further
+	Fit             float64    // how well the lines sit on speech, -1…1 (after the fix)
+	Now             float64    // the same for the subtitle as it is
 	Msg             string
 }
 
@@ -111,11 +113,20 @@ func listen(ctx context.Context, j Job, speech []int8, start, length float64) {
 // most subtitle time over speech. It only answers OK when the match is
 // clearly better than the subtitle as it is.
 func syncSubtitle(ctx context.Context, j Job, srt string) syncResult {
+	starts, _ := cueTimes(srt)
+	if len(starts) < 20 || j.Duration < 300 {
+		return syncResult{Fit: -2, Now: -2, Msg: "Prea puține replici pentru sincronizare automată"}
+	}
+	return syncText(speechMap(ctx, j), j, srt)
+}
+
+// syncText is syncSubtitle on a speech map already heard.
+func syncText(speech []int8, j Job, srt string) syncResult {
 	starts, ends := cueTimes(srt)
 	if len(starts) < 20 || j.Duration < 300 {
-		return syncResult{Msg: "Prea puține replici pentru sincronizare automată"}
+		return syncResult{Fit: -2, Now: -2, Msg: "Prea puține replici pentru sincronizare automată"}
 	}
-	return alignCues(speechMap(ctx, j), starts, ends)
+	return alignCues(speech, starts, ends)
 }
 
 func alignCues(speech []int8, starts, ends []float64) syncResult {
@@ -129,48 +140,80 @@ func alignCues(speech []int8, starts, ends []float64) syncResult {
 		heard[i+1] = heard[i] + int(s*s)
 	}
 	at := func(i int) int { return prefix[max(0, min(n, i))] }
-	score := func(f float64, lag int) (sum int) {
-		for k := range starts {
+	span := func(from, to int, f float64, lag int) (sum int) {
+		for k := from; k < to; k++ {
 			a := int(math.Round(starts[k]*f/syncStep)) + lag
 			b := int(math.Round(ends[k]*f/syncStep)) + lag
 			sum += at(b) - at(a)
 		}
 		return
 	}
+	score := func(f float64, lag int) int { return span(0, len(starts), f, lag) }
 	// covered: subtitle frames that fall where the sound was analysed.
-	covered := 0
-	for k := range starts {
-		a := max(0, min(n, int(starts[k]/syncStep)))
-		b := max(0, min(n, int(ends[k]/syncStep)))
-		covered += heard[b] - heard[a]
+	cover := func(from, to int) (c int) {
+		for k := from; k < to; k++ {
+			a := max(0, min(n, int(starts[k]/syncStep)))
+			b := max(0, min(n, int(ends[k]/syncStep)))
+			c += heard[b] - heard[a]
+		}
+		return
 	}
+	covered := cover(0, len(starts))
 	if covered < int(60/syncStep) {
-		return syncResult{Msg: "Prea puțină vorbire analizată pentru sincronizare"}
+		return syncResult{Fit: -2, Now: -2, Msg: "Prea puțină vorbire analizată pentru sincronizare"}
 	}
 	limit := int(syncLimit / syncStep)
 	now := score(1, 0)
+	keep := syncResult{Fit: float64(now) / float64(covered), Now: float64(now) / float64(covered)}
 	best, bestF, bestLag := now, 1.0, 0
+	plain, plainLag := now, 0 // best at the subtitle's own speed
+	length := float64(n) * syncStep
 	for _, f := range stretches {
+		// A speed that pushes the last line past the end of the film is wrong.
+		if f != 1 && ends[len(ends)-1]*f > length+10 {
+			continue
+		}
 		for lag := -limit; lag <= limit; lag++ {
-			if v := score(f, lag); v > best {
+			v := score(f, lag)
+			if v > best {
 				best, bestF, bestLag = v, f, lag
 			}
+			if f == 1 && v > plain {
+				plain, plainLag = v, lag
+			}
 		}
+	}
+	// Another speed must win clearly over the best plain shift.
+	if bestF != 1 && float64(best-plain) < 0.10*float64(covered) {
+		best, bestF, bestLag = plain, 1, plainLag
+	}
+	// A real offset helps the whole film: every third with enough speech
+	// heard must fit better, not only one scene that happens to match.
+	holds := func(f float64, lag int) bool {
+		thirds := 0
+		for t := range 3 {
+			from, to := t*len(starts)/3, (t+1)*len(starts)/3
+			c := cover(from, to)
+			if c < int(30/syncStep) {
+				continue
+			}
+			thirds++
+			if float64(span(from, to, f, lag)-span(from, to, 1, 0)) < 0.05*float64(c) {
+				return false
+			}
+		}
+		return thirds >= 2
 	}
 	// Episodes: the offset may change at cuts. Accept parts only when the
 	// whole film was heard and they clearly beat one offset for all.
 	if heardAll := heard[n] >= n*9/10; heardAll {
-		if v, lags := pieces(at, starts, ends, bestF, limit); float64(v-best) >= max(float64(switchCost), 0.03*float64(covered)) && float64(v) >= 0.15*float64(covered) {
+		if v, lags := pieces(at, starts, ends, bestF, limit); float64(v-best) >= max(float64(switchCost), 0.10*float64(covered)) && float64(v-now) >= 0.15*float64(covered) && float64(v) >= 0.20*float64(covered) {
 			shifts := partShifts(at, starts, ends, bestF, lags)
-			base := lags[0]
-			if len(shifts) > 0 {
-				base = shifts[0].lag
-				shifts = shifts[1:]
-			}
-			if len(shifts) > 0 {
+			if len(shifts) > 1 {
+				base := shifts[0].lag
 				off := float64(base) * syncStep
 				var out []cueShift
-				for _, p := range shifts {
+				for _, p := range shifts[1:] {
 					out = append(out, cueShift{At: p.at, By: float64(p.lag-base) * syncStep})
 				}
 				label := strings.ReplaceAll(fmt.Sprintf("%+.2f s", off), ".", ",")
@@ -178,7 +221,7 @@ func alignCues(speech []int8, starts, ends []float64) syncResult {
 					label += fmt.Sprintf(" · viteză %s", strings.ReplaceAll(fmt.Sprintf("%.3f", bestF), ".", ","))
 				}
 				label += fmt.Sprintf(" · %d părți", len(out)+1)
-				return syncResult{OK: true, Offset: off, Stretch: bestF, Shifts: out, Msg: "Sincronizată automat: " + label}
+				return syncResult{OK: true, Offset: off, Stretch: bestF, Shifts: out, Fit: float64(v) / float64(covered), Now: keep.Now, Msg: "Sincronizată automat: " + label}
 			}
 		}
 	}
@@ -188,13 +231,16 @@ func alignCues(speech []int8, starts, ends []float64) syncResult {
 		label += fmt.Sprintf(" · viteză %s", strings.ReplaceAll(fmt.Sprintf("%.3f", bestF), ".", ","))
 	}
 	switch {
-	case bestF == 1 && math.Abs(off) < 0.12:
-		return syncResult{Msg: "Subtitrarea era deja sincronizată"}
-	case float64(best-now) < 0.04*float64(covered) || float64(best) < 0.15*float64(covered):
-		// Not a clear win: music or effects may dominate the sound.
-		return syncResult{Msg: "Nu am găsit o potrivire sigură; subtitrarea rămâne cum e"}
+	case bestF == 1 && math.Abs(off) < 0.25:
+		keep.Msg = "Subtitrarea era deja sincronizată"
+		return keep
+	case float64(best-now) < 0.10*float64(covered) || float64(best) < 0.20*float64(covered) || !holds(bestF, bestLag):
+		// Not a clear win everywhere: music or effects may dominate the
+		// sound. The subtitle stays exactly as it was made.
+		keep.Msg = "Nu am găsit o potrivire sigură; subtitrarea rămâne cum e"
+		return keep
 	}
-	return syncResult{OK: true, Offset: off, Stretch: bestF, Msg: "Sincronizată automat: " + label}
+	return syncResult{OK: true, Offset: off, Stretch: bestF, Fit: float64(best) / float64(covered), Now: keep.Now, Msg: "Sincronizată automat: " + label}
 }
 
 // switchCost: speech frames (20 ms) a change of offset must win, so that

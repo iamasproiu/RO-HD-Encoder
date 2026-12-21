@@ -94,7 +94,7 @@ func fetchOnline(j *item, key string) {
 	// A film's hash match is timed for this exact file. Episode hashes are
 	// often shared between TV and web releases: those are still checked.
 	j.Synced = exact && j.Episode == 0
-	j.Offset, j.Stretch, j.Shifts = 0, 0, nil
+	j.Offset, j.Stretch, j.Shifts, j.Alts = 0, 0, nil, nil
 	j.note = "Subtitrare descărcată de pe OpenSubtitles"
 }
 func searchOnline() {

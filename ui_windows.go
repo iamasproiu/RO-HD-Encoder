@@ -157,7 +157,7 @@ func save() {
 	if k := choice(15); k >= 0 && k < len(tracks) && j.Sub != tracks[k] {
 		// Another subtitle: its timing has not been matched yet.
 		j.Sub = tracks[k]
-		j.Offset, j.Stretch, j.Shifts, j.Synced = 0, 0, nil, false
+		j.Offset, j.Stretch, j.Shifts, j.Synced, j.Alts = 0, 0, nil, false, nil
 	}
 	j.Encoding = []string{"", "utf8", "1250"}[max(0, choice(16))]
 	if k := choice(21); k >= 0 && k < len(audioKeys) {
@@ -278,7 +278,7 @@ func importFiles(paths []string) {
 		j := queue[selected]
 		j.Tracks[paths[0]] = filepath.Base(paths[0])
 		j.Sub = paths[0]
-		j.Offset, j.Stretch, j.Shifts, j.Synced = 0, 0, nil, false
+		j.Offset, j.Stretch, j.Shifts, j.Synced, j.Alts = 0, 0, nil, false, nil
 		j.note = ""
 		show(selected)
 		refresh()

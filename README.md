@@ -18,6 +18,14 @@ Pe ramura main, modifică fișierul VERSION la o versiune nouă, de exemplu 0.9.
 
 La fiecare instalare, setup-ul descarcă automat pachetul stabil Essentials pentru Windows x64 și verifică suma SHA-256 publicată de Gyan. Este necesară conexiune la internet. Dacă descărcarea sau verificarea eșuează, versiunea instalată anterior rămâne disponibilă. FFmpeg este un proiect separat, vezi https://ffmpeg.org și https://www.gyan.dev/ffmpeg/builds/ pentru distribuție și surse.
 
+## 0.17.2
+
+- Seriale: subtitrările din folder se potrivesc după S01E05, chiar dacă numele diferă de cel al episodului („Show.S01E05.WEB.ro.srt” lângă „Show.S01E05.1080p.mkv”). Cele în română au prioritate, cele în engleză doar apar în listă.
+- Două subtitrări în română pentru același episod: la export se alege cea care se potrivește cu vocile așa cum e făcută.
+- Sincronizarea automată e mult mai prudentă: o subtitrare deja bună rămâne exact cum e. Mută replicile doar dacă potrivirea e clar mai bună în tot episodul, iar viteza (25/24 fps) se schimbă doar cu dovezi clare.
+- Episoadele cu tăieturi (recap sau reclame scoase) pot fi sincronizate pe părți.
+- OpenSubtitles nu mai aduce subtitrarea altui episod.
+
 ## 0.17.1
 
 - Export mai ușor: sincronizarea automată cu vocea ascultă doar câteva bucăți din film, nu mai citește tot fișierul înainte de fiecare export.

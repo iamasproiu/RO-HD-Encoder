@@ -45,37 +45,72 @@ var otherLangRE = regexp.MustCompile(`(?i)(?:^|[ ._\-\[(])(?:en|eng|english|fr|f
 // pairSubtitles adds the subtitles that belong to this film or episode:
 // the same name (Name.srt, Name.ro.srt) or, for an episode, any file with
 // the same S01E05 ("Show.S01E05.WEB.ro.srt" next to "Show.S01E05.1080p.mkv").
-// A Romanian-looking one, or the only one, becomes the subtitle, unless a
-// subtitle file was already chosen.
+// A Romanian-looking one, or the only untagged one, becomes the subtitle,
+// unless a subtitle file was already chosen. When several fit equally
+// (two Romanian files for one episode), all are kept in Alts: the export
+// takes the one whose lines sit best on the voices.
 func pairSubtitles(j *Job, subs []string) {
 	stem := strings.TrimSuffix(j.Path, filepath.Ext(j.Path))
-	var episode []string
+	rank := func(s string) int {
+		name := strings.TrimSuffix(filepath.Base(s), filepath.Ext(s))
+		switch {
+		case romanianRE.MatchString(name):
+			return 2
+		case otherLangRE.MatchString(name):
+			return 0
+		}
+		return 1
+	}
+	var mine []string
 	for _, s := range subs {
 		base := strings.TrimSuffix(s, filepath.Ext(s))
 		switch {
 		case strings.EqualFold(base, stem+".ro"):
 			j.Tracks[s] = filepath.Base(s)
-			j.Sub = s
+			if !filepath.IsAbs(j.Sub) {
+				j.Sub = s
+			}
+			mine = append(mine, s)
 		case strings.EqualFold(base, stem):
 			j.Tracks[s] = filepath.Base(s)
+			mine = append(mine, s)
 		case j.Episode > 0:
 			if se, ep := episodeNumber(s); se == j.Season && ep == j.Episode {
 				j.Tracks[s] = filepath.Base(s)
-				episode = append(episode, s)
+				mine = append(mine, s)
 			}
 		}
 	}
-	if filepath.IsAbs(j.Sub) || len(episode) == 0 {
+	if j.Episode == 0 {
 		return
 	}
-	for _, s := range episode {
-		if romanianRE.MatchString(strings.TrimSuffix(filepath.Base(s), filepath.Ext(s))) {
-			j.Sub = s
-			return
+	top := 0
+	for _, s := range mine {
+		top = max(top, rank(s))
+	}
+	if filepath.IsAbs(j.Sub) {
+		top = max(top, rank(j.Sub))
+	}
+	if top == 0 {
+		return // only other languages: offered, not chosen
+	}
+	var best []string
+	seen := map[string]bool{}
+	for _, s := range append([]string{j.Sub}, mine...) {
+		if filepath.IsAbs(s) && rank(s) == top && !seen[strings.ToLower(s)] {
+			seen[strings.ToLower(s)] = true
+			best = append(best, s)
 		}
 	}
-	if len(episode) == 1 && j.Sub == "" && !otherLangRE.MatchString(strings.TrimSuffix(filepath.Base(episode[0]), filepath.Ext(episode[0]))) {
-		j.Sub = episode[0]
+	if len(best) == 0 {
+		return
+	}
+	if !filepath.IsAbs(j.Sub) && (top == 2 || j.Sub == "") {
+		j.Sub = best[0] // a Romanian file before an embedded track
+	}
+	j.Alts = nil
+	if len(best) > 1 && j.Sub == best[0] {
+		j.Alts = best
 	}
 }
 

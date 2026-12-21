@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"net/http"
 	"net/url"
@@ -33,6 +34,7 @@ type Job struct {
 	Codec, Poster                                                     string     // "hevc" for H.265; TMDB poster URL
 	Offset                                                            float64    // subtitle shift in seconds
 	Shifts                                                            []cueShift // further shifts after cuts (episodes)
+	Alts                                                              []string   // equally likely subtitle files: the export picks by the voices
 	Cue                                                               int        // preview: cue number (0 = first)
 
 	Bitrate, AudioKbps   int               // source video and chosen audio bitrate, kbit/s (0 = unknown)
@@ -423,6 +425,39 @@ func subtitleLabel(j Job) string {
 	}
 	return language + "  ·  " + format + "  ·  " + j.Sub
 }
+
+// pickSubtitle: of the equally likely files (j.Alts), the one whose lines
+// sit best on the voices as they are made (a file that needs shifting
+// loses to one that does not). A forced or partial file (under half the lines of
+// the fullest) is never the subtitle.
+func pickSubtitle(ctx context.Context, dir string, j Job, speech []int8) string {
+	best, most, pick := math.Inf(-1), 0, j.Sub
+	fits := map[string]syncResult{}
+	lines := map[string]int{}
+	for _, alt := range j.Alts {
+		a := j
+		a.Sub = alt
+		text := func() (t string) {
+			defer func() {
+				if recover() != nil {
+					t = ""
+				}
+			}()
+			return readSRT(ctx, dir, a)
+		}()
+		starts, _ := cueTimes(text)
+		lines[alt] = len(starts)
+		most = max(most, len(starts))
+		fits[alt] = syncText(speech, j, text)
+	}
+	for _, alt := range j.Alts {
+		// Made for this release (fits as it is) beats fixable by a shift.
+		if r := fits[alt]; lines[alt] > 0 && lines[alt] >= most/2 && max(r.Now, r.Fit-0.1) > best {
+			best, pick = max(r.Now, r.Fit-0.1), alt
+		}
+	}
+	return pick
+}
 func process(ctx context.Context, j Job, preview bool) string {
 	return processSample(ctx, j, preview, "", 0)
 }
@@ -440,6 +475,22 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 	dir, e := os.MkdirTemp("", "rohd")
 	check(e)
 	defer os.RemoveAll(dir)
+	var speech []int8 // heard once, for the choice and the sync
+	picked := ""
+	if j.AutoSync && !j.Synced && len(j.Alts) > 1 && !preview && sample == "" {
+		status("Aleg subtitrarea care se potrivește cu vocea…")
+		func() {
+			defer func() {
+				if ctx.Err() != nil {
+					panic("Oprit")
+				}
+				recover() // no usable sound: the first subtitle stays
+			}()
+			speech = speechMap(ctx, j)
+			j.Sub = pickSubtitle(ctx, dir, j, speech)
+			picked = filepath.Base(j.Sub)
+		}()
+	}
 	s := readSRT(ctx, dir, j)
 	if j.AutoSync && !j.Synced && !strings.HasPrefix(j.Sub, "#") && !preview && sample == "" {
 		status("Sincronizez subtitrarea cu vocea…")
@@ -450,9 +501,15 @@ func processSample(ctx context.Context, j Job, preview bool, sample string, seco
 				}
 				recover() // no usable sound: export with the subtitle as it is
 			}()
-			r := syncSubtitle(ctx, j, s)
+			if c, _ := cueTimes(s); speech == nil && len(c) >= 20 && j.Duration >= 300 {
+				speech = speechMap(ctx, j)
+			}
+			r := syncText(speech, j, s)
 			if r.OK {
 				j.Offset, j.Stretch, j.Shifts = r.Offset, r.Stretch, r.Shifts
+			}
+			if picked != "" {
+				r.Msg = "Am ales " + picked + " · " + r.Msg
 			}
 			note("sync", r.Msg)
 		}()
@@ -738,7 +795,7 @@ func rescan(old Job) Job {
 		j.Sub = old.Sub
 	}
 	j.Name, j.Year, j.Title, j.Desc, j.Genre, j.Poster = first(old.Name, j.Name), first(old.Year, j.Year), old.Title, old.Desc, old.Genre, old.Poster
-	j.Encoding, j.Offset, j.Stretch, j.Shifts, j.Synced = old.Encoding, old.Offset, old.Stretch, old.Shifts, old.Synced
+	j.Encoding, j.Offset, j.Stretch, j.Shifts, j.Synced, j.Alts = old.Encoding, old.Offset, old.Stretch, old.Shifts, old.Synced, old.Alts
 	return j
 }
 
